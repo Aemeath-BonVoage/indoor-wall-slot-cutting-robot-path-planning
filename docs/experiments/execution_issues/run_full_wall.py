@@ -54,7 +54,7 @@ def main():
     ap.add_argument('plan')
     ap.add_argument('out')
     ap.add_argument('--seed', type=int, default=1)
-    ap.add_argument('--hold', default='', help='hold.mode（空 = 默认 p）')
+    ap.add_argument('--hold', default='', help='hold.mode（空 = base_hold.py 的默认值）')
     ap.add_argument('--set', action='append', default=[], metavar='KEY=VALUE',
                     help='arm_motion.* 覆盖，可重复')
     ap.add_argument('--launch', action='append', default=[], metavar='KEY:=VALUE',
@@ -102,7 +102,7 @@ def main():
     with open(os.path.join(out, 'launch.log'), errors='replace') as f, \
             open(os.path.join(out, 'task_layer.log'), 'w') as g:
         for line in f:
-            if '[task_skills' in line or '[task_executor' in line:
+            if '[task_skill' in line or '[task_executor' in line:
                 g.write(line)
     portable_logs(out)
     ss.kill_stray_gazebo()

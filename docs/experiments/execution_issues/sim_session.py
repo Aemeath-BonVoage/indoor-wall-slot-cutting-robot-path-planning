@@ -10,6 +10,8 @@ import subprocess
 import sys
 import time
 
+import yaml
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, '..', '..', '..'))
 sys.path.insert(0, os.path.join(HERE, '..', 'plan_validation'))
@@ -42,6 +44,14 @@ def kill_stray_gazebo():
 def launch_cmd(extra=()):
     return ['ros2', 'launch', 'scr_bringup', 'sim_nav.launch.py', 'gui:=false',
             'rviz:=false'] + list(extra)
+
+
+def clock_params(out, rate):
+    """写一份 gazebo 节点的参数文件（/clock 的发布频率），返回路径，用于 gazebo_params:=."""
+    path = os.path.join(out, 'gazebo.yaml')
+    with open(path, 'w') as f:
+        yaml.safe_dump({'gazebo': {'ros__parameters': {'publish_rate': float(rate)}}}, f)
+    return path
 
 
 class Session:

@@ -30,13 +30,24 @@ def _quat_to_rot(q):
 
 
 class WallMarkerServo:
-    """挂在一个已有节点上，持续缓存最新的激光、标记检测与相机内参."""
+    """
+    挂在一个已有节点上，持续缓存最近的激光、标记检测与相机内参.
+
+    image_node：接收图像与相机内参的节点，缺省即 node。标记检测在图像回调里进行，控制环
+    使用时应放在单独线程的节点上，避免检测耗时推迟里程计与 TF 的接收（background_node）。
+    scans / frames 保留最近的几帧：里程计滞后时，最新的帧还不能与里程计对齐，读取方用
+    not_after 取时间戳不晚于它的最新一帧。回调只整体替换 scans / frames / detection / K 的
+    引用，读取方不需要加锁，但每次使用只能读一次引用。
+    """
+
+    KEEP_SCANS, KEEP_FRAMES = 5, 15     # 10 Hz 激光与 30 Hz 图像各约 0.5 s
 
     def __init__(self, node, image_topic='/front_camera/image_raw',
                  info_topic='/front_camera/camera_info', scan_topic='/scan',
                  base_frame='base_link', camera_frame='camera_optical_link',
                  lidar_frame='lidar_link', max_age=0.5, smoothing=0.5,
-                 detector='apriltag', tag_family='tag36h11', tag_id=0, tag_size=0.10):
+                 detector='apriltag', tag_family='tag36h11', tag_id=0, tag_size=0.10,
+                 image_node=None):
         self.node = node
         self.base_frame = base_frame
         self.camera_frame = camera_frame
@@ -57,10 +68,9 @@ class WallMarkerServo:
         self.tag_sigma_px = 0.2         # 角点噪声（像素，用于测量协方差）
         self.blob_sigma_px = 0.5        # 色块质心噪声（像素）
 
-        self.scan = None
+        self.scans = ()                 # 最近几帧激光，按时间先后
+        self.frames = ()                # 最近几帧图像的 (时间戳, {id: dict(id, corners, …)})
         self.detection = None           # 色块 (u, v, stamp)
-        self.tag = None                 # AprilTag（tag_id）dict(id, corners, center, stamp)
-        self.tags = {}                  # 本帧检测到的地图内标记 {id: dict}
         self.K = None                   # (fx, fy, cx, cy)
         self._filtered = None
 
@@ -75,13 +85,15 @@ class WallMarkerServo:
         self.range_noise = 0.0          # 激光测距噪声（米）
         self.rng = np.random.default_rng()
 
-        node.create_subscription(LaserScan, scan_topic, self._on_scan, 10)
-        node.create_subscription(Image, image_topic, self._on_image, 1)
-        node.create_subscription(CameraInfo, info_topic, self._on_info, 1)
+        # 只用最新一帧：处理不过来时丢掉旧帧，不让激光排队变旧
+        node.create_subscription(LaserScan, scan_topic, self._on_scan, 1)
+        image_node = image_node or node
+        image_node.create_subscription(Image, image_topic, self._on_image, 1)
+        image_node.create_subscription(CameraInfo, info_topic, self._on_info, 1)
 
     # ---------- 回调 ----------
     def _on_scan(self, msg):
-        self.scan = msg
+        self.scans = (*self.scans[1 - self.KEEP_SCANS:], msg)
 
     def _on_info(self, msg):
         dx, dy = self.principal_point_shift
@@ -101,8 +113,8 @@ class WallMarkerServo:
                 self._tag_detector = fd.make_detector(self.tag_family, refine='subpix')
             wanted = {self.tag_id} if self.tag_ids is None else set(self.tag_ids)
             tags = fd.detect_apriltags(img, self._tag_detector, None)
-            self.tags = {t['id']: dict(t, stamp=stamp) for t in tags if t['id'] in wanted}
-            self.tag = self.tags.get(self.tag_id)
+            found = {t['id']: dict(t, stamp=stamp) for t in tags if t['id'] in wanted}
+            self.frames = (*self.frames[1 - self.KEEP_FRAMES:], (stamp, found))
 
     # ---------- 工具 ----------
     def _fresh(self, stamp):
@@ -119,11 +131,18 @@ class WallMarkerServo:
         return np.array([[fx, 0.0, cx], [0.0, fy, cy], [0.0, 0.0, 1.0]])
 
     # ---------- 激光 ----------
-    def wall_in_base(self):
-        """仅用激光拟合前方墙面，返回 base_link 中的墙面 dict，或 (None, 原因)."""
-        if self.scan is None or not self._fresh(Time.from_msg(self.scan.header.stamp)):
+    def newest_scan(self, not_after=math.inf):
+        """时间戳不晚于 not_after（秒）的最新一帧激光；没有时为 None."""
+        for s in reversed(self.scans):
+            if Time.from_msg(s.header.stamp).nanoseconds * 1e-9 <= not_after:
+                return s
+        return None
+
+    def wall_in_base(self, scan=None):
+        """仅用激光（缺省取最新一帧）拟合前方墙面 → base_link 中的墙面 dict，或 (None, 原因)."""
+        s = scan or self.newest_scan()
+        if s is None or not self._fresh(Time.from_msg(s.header.stamp)):
             return None, '激光数据过期'
-        s = self.scan
         ranges = np.asarray(s.ranges, dtype=float)
         if self.range_noise > 0:
             ranges = ranges + self.rng.normal(0.0, self.range_noise, ranges.shape)
@@ -144,7 +163,7 @@ class WallMarkerServo:
         return {'normal': tuple(n_b2), 'distance': d_b,
                 'yaw_error': math.atan2(n_b2[1], n_b2[0]),
                 'cov': J @ wall_l['cov'] @ J.T,
-                'rms': wall_l['rms'], 'inliers': wall_l['inliers'],
+                'rms': wall_l['rms'], 'inliers': wall_l['inliers'], 'corr': wall_l['corr'],
                 'stamp': Time.from_msg(s.header.stamp)}, None
 
     def tool_front_x(self, link='link4', offset=0.1594):
@@ -166,15 +185,18 @@ class WallMarkerServo:
         tags, why = self.tags_in_base(stamp_after, ids=(self.tag_id,))
         return (tags[0], None) if tags else (None, why)
 
-    def tags_in_base(self, stamp_after=None, ids=None):
+    def tags_in_base(self, stamp_after=None, ids=None, not_after=math.inf):
         """
-        本帧检测到的全部地图内标记 → ([dict(id, p, cov, stamp, corners), ...], 原因).
+        最新一帧图像中的全部地图内标记 → ([dict(id, p, cov, stamp, corners), ...], 原因).
 
-        ids：只返回这些 ID（None = 全部）。同一帧中的多个标记共享时间戳。
+        ids：只返回这些 ID（None = 全部）；not_after：取时间戳不晚于它（秒）的最新一帧。同一
+        帧中的多个标记共享时间戳。
         """
         if self.K is None:
             return [], '未收到相机内参'
-        tags = [t for i, t in sorted(self.tags.items()) if ids is None or i in ids]
+        frame = next((f for t, f in reversed(self.frames)
+                      if t.nanoseconds * 1e-9 <= not_after), {})
+        tags = [t for i, t in sorted(frame.items()) if ids is None or i in ids]
         if not tags or not self._fresh(tags[0]['stamp']):
             return [], '未检测到 AprilTag'
         if stamp_after is not None and tags[0]['stamp'] <= stamp_after:
@@ -207,9 +229,10 @@ class WallMarkerServo:
         """
         if self.K is None:
             return None, '未收到相机内参'
-        if self.detection is None or not self._fresh(self.detection[2]):
+        det = self.detection            # 只读一次：图像线程随时可能把它换成 None
+        if det is None or not self._fresh(det[2]):
             return None, '未检测到色块'
-        u, v, stamp = self.detection
+        u, v, stamp = det
         if stamp_after is not None and stamp <= stamp_after:
             return None, '无新图像'
         if self.pixel_noise > 0:
@@ -233,7 +256,8 @@ class WallMarkerServo:
         """第一版：色块射线与墙面求交 + 指数滑动平均，返回一次 PBVS 测量 dict 或 (None, 原因)."""
         if self.K is None:
             return None, '未收到相机内参'
-        if self.detection is None or not self._fresh(self.detection[2]):
+        det = self.detection            # 只读一次：图像线程随时可能把它换成 None
+        if det is None or not self._fresh(det[2]):
             return None, '未检测到色块'
         wall, why = self.wall_in_base()
         if wall is None:
@@ -244,7 +268,7 @@ class WallMarkerServo:
             return None, f'TF 查询失败: {e}'
         n_b2, d_b = np.array(wall['normal']), wall['distance']
 
-        u, v, _ = self.detection
+        u, v, _ = det
         if self.pixel_noise > 0:
             u += self.rng.normal(0.0, self.pixel_noise)
             v += self.rng.normal(0.0, self.pixel_noise)

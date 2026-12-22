@@ -24,10 +24,19 @@ e 为偏离保持点的位移（或转角），v 为速度，u 为速度指令�
 
 测量到指令的延迟按整拍计（delay_steps）：观测器用延迟后的指令推进，并把估计向前预测
 delay_steps 拍后再用于反馈。
+
+测量间隔：控制律在每帧测量到达时计算一次，丢帧或测量较慢时间隔是设计周期的 n 倍。各控制律
+的 update() 接受 steps = n：观测器用这段时间内实际生效的指令推进 n 拍，再用按 n·T 整定的
+增益修正（连续时间的观测器带宽不变）；PI / PID 的积分与微分按 n·T 计算。若仍按一拍处理，
+间隔达到 80–100 ms 时闭环失稳。间隔超过 MAX_STEPS 拍时不再跨越空档推进：保留扰动估计，
+由当前偏差重建其余状态。
 """
 import math
 
 import numpy as np
+
+
+MAX_STEPS = 10          # 一次可跨越的最大测量间隔（设计周期的倍数）
 
 
 def clamp(x, lim):
@@ -144,8 +153,11 @@ class AxisP:
     def reset(self):
         pass
 
-    def update(self, y, d_ff=0.0):
+    def update(self, y, d_ff=0.0, steps=1):
         return clamp(-self.kp * y - d_ff, self.u_max) if y is not None else 0.0
+
+    def rescale(self, u, scaled, d_ff=0.0):
+        pass
 
     def get_state(self):
         return np.zeros(0)
@@ -167,25 +179,33 @@ class AxisPID:
 
     def __init__(self, kp, ki, kd=0.0, dt=0.02, u_max=math.inf, tau_d=0.02, anti_windup=True):
         self.kp, self.ki, self.kd, self.dt, self.u_max = kp, ki, kd, dt, u_max
-        self.alpha = tau_d / (tau_d + dt) if kd != 0.0 else 0.0
-        self.k_aw = min(1.0, dt * ki / kp) if (anti_windup and kp > 0.0) else 0.0
+        self.tau_d = tau_d if kd != 0.0 else 0.0
+        self.anti_windup = anti_windup and kp > 0.0
         self.reset()
 
     def reset(self):
         self.i = 0.0
         self.v = 0.0
         self.y_prev = None
+        self.k_aw = 0.0
 
-    def update(self, y, d_ff=0.0):
+    def rescale(self, u, scaled, d_ff=0.0):
+        """指令 u 在限幅之后又被缩小为 scaled：反算到积分项，与限幅时相同."""
+        self.i -= self.k_aw * (scaled - u)
+
+    def update(self, y, d_ff=0.0, steps=1):
         if y is None:
             y = self.y_prev if self.y_prev is not None else 0.0
-        if self.y_prev is None:
-            self.y_prev = y
-        self.v = self.alpha * self.v + (1.0 - self.alpha) * (y - self.y_prev) / self.dt
+        if self.y_prev is None or steps > MAX_STEPS:
+            self.y_prev, self.v, steps = y, 0.0, 1
+        dt = steps * self.dt
+        alpha = self.tau_d / (self.tau_d + dt)
+        self.v = alpha * self.v + (1.0 - alpha) * (y - self.y_prev) / dt
         self.y_prev = y
-        i_new = self.i + self.ki * self.dt * y
+        i_new = self.i + self.ki * dt * y
         u_raw = -(self.kp * y + i_new + self.kd * self.v) - d_ff
         u = clamp(u_raw, self.u_max)
+        self.k_aw = min(1.0, dt * self.ki / self.kp) if self.anti_windup else 0.0
         self.i = i_new - self.k_aw * (u - u_raw)
         return u
 
@@ -205,7 +225,8 @@ class DisturbanceObserver:
     """
     扩张状态观测器：估计 (e, v, d)，d 为折算到输入端的剩余扰动.
 
-    gain 为固定增益 L（3 维，带宽参数化或稳态卡尔曼增益）；kalman 给出 (q, r0[, p0]) 时
+    gain 为固定增益 L（3 维，带宽参数化或稳态卡尔曼增益），也可以给出函数 gain(n)，返回
+    间隔 n 拍时的增益；kalman 给出 (q, r0[, p0]) 时
     改用协方差递推（q 为每拍过程噪声方差的对角线，r0 为默认测量方差），这时允许某一拍
     没有测量（只预测）或测量方差逐次不同，用于低速率、带噪声的墙面相对测量。给出 p0 时
     表示保持开始时的偏差已知为 0（方差 p0），不用第一帧带噪声的测量做初值。
@@ -213,7 +234,8 @@ class DisturbanceObserver:
 
     def __init__(self, model, gain=None, kalman=None):
         self.m = model
-        self.L = None if gain is None else np.asarray(gain, dtype=float)
+        self._gain = gain if callable(gain) or gain is None else (lambda n: gain)
+        self._gains = {}
         self.kalman = kalman
         if (gain is None) == (kalman is None):
             raise ValueError('give either a fixed gain or Kalman covariances')
@@ -232,9 +254,16 @@ class DisturbanceObserver:
         if self.kalman is not None:
             self.P = self.m.Aa @ self.P @ self.m.Aa.T + np.diag(self.kalman[0])
 
-    def correct(self, y, r=None):
+    def gain(self, steps=1):
+        """间隔 steps 拍时的固定增益（按需计算并保存）."""
+        if steps not in self._gains:
+            self._gains[steps] = np.asarray(self._gain(steps), dtype=float)
+        return self._gains[steps]
+
+    def correct(self, y, r=None, steps=1):
+        """用测量 y 修正；steps 为距上一次修正的拍数（卡尔曼形式由协方差体现，不用它）."""
         if self.kalman is None:
-            self.x = self.x + self.L * (y - self.x[0])
+            self.x = self.x + self.gain(steps) * (y - self.x[0])
             return
         r = self.kalman[1] if r is None else r
         k = self.P[:, 0] / (self.P[0, 0] + r)
@@ -255,7 +284,8 @@ class AxisDOB:
     基于扰动观测器的保持律 u = −k_p·ê − k_d·v̂ − d̂ − d_ff.
 
     delay_steps：测量到指令生效的整拍延迟；predict_ahead 为真时用延迟期间已下发的指令把
-    估计预测到指令生效的时刻。观测器始终用限幅后的指令推进。
+    估计预测到指令生效的时刻。观测器始终用限幅后的指令推进。gain 可以是函数（见
+    DisturbanceObserver），给出不同测量间隔下的增益。
     """
 
     def __init__(self, model, kp, kd=0.0, gain=None, kalman=None, u_max=math.inf,
@@ -270,9 +300,15 @@ class AxisDOB:
         self.obs.reset()
         self.buf = [0.0] * (self.n + 1)     # 已下发的 (u + d_ff)：buf[0] 最旧
         self.started = False
+        self.unseen = 0                     # 上一次修正之后没有测量的拍数
 
-    def update(self, y, d_ff=0.0, r=None):
-        """一个控制周期：y 为本拍的偏差测量（None 表示本拍没有测量），返回速度指令."""
+    def update(self, y, d_ff=0.0, r=None, steps=1):
+        """
+        一个控制周期，返回速度指令.
+
+        y 为本拍的偏差测量（None 表示本拍没有测量），steps 为距上一次调用的拍数：其间最后
+        一条指令一直有效。
+        """
         if not self.started:
             if y is None:
                 return clamp(-d_ff, self.u_max)
@@ -283,14 +319,30 @@ class AxisDOB:
             else:
                 self.obs.reset(y, r)
             self.started = True
+        elif steps > MAX_STEPS and y is not None:
+            # 空档太长：保留扰动估计，假定底盘在最后一条指令下已处于稳态
+            d = self.disturbance
+            self.obs.reset(y, r)
+            self.obs.x[1:] = self.buf[-1] + d, d
+            self.buf = self.buf[-1:] * (self.n + 1)
+            self.unseen = 0
         else:
             self.obs.predict(self.buf[0])
+            for _ in range(steps - 1):
+                self.buf = self.buf[1:] + self.buf[-1:]
+                self.obs.predict(self.buf[0])
+            self.unseen += steps
             if y is not None:
-                self.obs.correct(y, r)
+                self.obs.correct(y, r, min(self.unseen, MAX_STEPS))
+                self.unseen = 0
         x = self.obs.ahead(self.buf[1:]) if self.predict_ahead else self.obs.x
         u = clamp(-self.kp * x[0] - self.kd * x[1] - x[2] - d_ff, self.u_max)
         self.buf = self.buf[1:] + [u + d_ff]
         return u
+
+    def rescale(self, u, scaled, d_ff=0.0):
+        """指令 u 又被缩小为 scaled：观测器改用实际下发的指令推进."""
+        self.buf[-1] = scaled + d_ff
 
     def get_state(self):
         return np.concatenate([self.obs.x, self.buf])
@@ -339,44 +391,6 @@ def state_space(ctrl):
 MODES = ('p', 'pi', 'pid', 'dob', 'lqg')
 
 
-class PeriodGuard:
-    """
-    测量周期监视：控制律按固定周期 period 设计，实际周期偏离过多时不应继续使用.
-
-    update(stamp) 传入每帧测量的时间戳（秒），返回当前是否可用：最近 window 个间隔的中位数
-    与 period 的相对偏差不超过 tolerance 时为 True；间隔不足 3 个时按可用处理。用中位数而
-    不是单个间隔，个别丢帧或抖动不会触发切换。
-    """
-
-    def __init__(self, period, tolerance=0.5, window=10):
-        self.period = float(period)
-        self.tolerance = float(tolerance)
-        self.window = int(window)
-        self._last = None
-        self._intervals = []
-        self.ok = True
-
-    @property
-    def median(self):
-        """最近间隔的中位数（秒）；还没有间隔时为 None."""
-        if not self._intervals:
-            return None
-        s = sorted(self._intervals)
-        n = len(s)
-        return s[n // 2] if n % 2 else 0.5 * (s[n // 2 - 1] + s[n // 2])
-
-    def update(self, stamp):
-        if self._last is not None:
-            dt = stamp - self._last
-            if dt > 0.0:
-                self._intervals.append(dt)
-                del self._intervals[:-self.window]
-        self._last = stamp
-        if len(self._intervals) >= 3:
-            self.ok = abs(self.median - self.period) <= self.tolerance * self.period
-        return self.ok
-
-
 class PlanarHold:
     """
     平面三轴 (x, y, ψ) 的定点保持控制器.
@@ -388,18 +402,23 @@ class PlanarHold:
       'pid'  极点配置（pid_omega 默认 0.4·k_in，pid_zeta）；
       'dob'  扰动观测器，观测器带宽 observer_bandwidth（rad/s），反馈增益 k_p、k_d；
       'lqg'  扰动观测器取稳态卡尔曼增益（noise_ratio = σ_d / σ_y），反馈取 LQR（lqr_q、lqr_r）。
+    friction_force（N）：轮地摩擦允许的总驱动力 μ·M·g；给出时三轴指令共同满足
+    M·k_in·|u_xy| + I_z·k_in·|u_ψ| / lever ≤ friction_force（静止附近驱动力与速度指令成正比），
+    超出时按比例缩小，观测器用缩小后的指令推进。None = 只有各轴的 limits。
     """
 
     def __init__(self, mode='p', dt=0.02, kp=(5.0, 5.0, 6.0), kd=(0.0, 0.0, 0.0),
                  limits=(0.1, 0.1, 0.5), k_in=(20.0, 20.0, 20.0), mass=30.5, inertia=0.92,
                  ki=None, pid_omega=None, pid_zeta=1.0, observer_bandwidth=40.0,
                  noise_ratio=0.5, lqr_q=None, lqr_r=1.0, delay_steps=1, predict_ahead=True,
-                 anti_windup=True, kalman=None):
+                 anti_windup=True, kalman=None, friction_force=None, lever=0.386):
         if mode not in MODES:
             raise ValueError(f'unknown hold mode: {mode}')
         self.mode, self.dt = mode, dt
+        self.kp, self.limits = tuple(kp), tuple(limits)
         self.k_in = tuple(k_in)
         self.inertia = (mass, mass, inertia)
+        self.friction_force, self.lever = friction_force, lever
         self.axes = []
         for i in range(3):
             model = AxisModel(k_in[i], dt)
@@ -414,15 +433,17 @@ class PlanarHold:
                 ax = AxisPID(p, k, d, dt, limits[i], anti_windup=anti_windup)
             elif mode == 'dob':
                 kw = dict(kalman=kalman[i]) if kalman is not None else \
-                    dict(gain=bandwidth_gain(model, observer_bandwidth))
+                    dict(gain=lambda n, k=k_in[i]:
+                         bandwidth_gain(AxisModel(k, n * dt), observer_bandwidth))
                 ax = AxisDOB(model, kp[i], kd[i], u_max=limits[i], delay_steps=delay_steps,
                              predict_ahead=predict_ahead, **kw)
             else:
                 q = lqr_q[i] if lqr_q is not None else kp[i] ** 2
                 p, d = lqr_gains(model, q, lqr_r)
-                ax = AxisDOB(model, p, d, gain=kalman_gain(model, noise_ratio, 1.0),
-                             u_max=limits[i], delay_steps=delay_steps,
-                             predict_ahead=predict_ahead)
+                ax = AxisDOB(model, p, d, u_max=limits[i], delay_steps=delay_steps,
+                             predict_ahead=predict_ahead,
+                             gain=lambda n, k=k_in[i]: kalman_gain(
+                                 AxisModel(k, n * dt), noise_ratio * math.sqrt(n), 1.0))
             self.axes.append(ax)
 
     def reset(self):
@@ -435,9 +456,9 @@ class PlanarHold:
             return (0.0, 0.0, 0.0)
         return tuple(w / (m * k) for w, m, k in zip(wrench, self.inertia, self.k_in))
 
-    def update(self, dev, ff_wrench=None, variance=None):
+    def update(self, dev, ff_wrench=None, variance=None, steps=1):
         """
-        一个控制周期.
+        一个控制周期；steps 为距上一次调用的拍数（测量丢帧或较慢时大于 1）.
 
         dev：(e_x, e_y, e_ψ)，某一分量为 None 表示该轴本拍没有测量（仅 dob / lqg 的卡尔曼
         形式利用这一点，其余控制律沿用上一拍的值）；ff_wrench：由规划预知的外力；
@@ -447,10 +468,27 @@ class PlanarHold:
         out = []
         for i, ax in enumerate(self.axes):
             if isinstance(ax, AxisDOB) and variance is not None:
-                out.append(ax.update(dev[i], d_ff[i], variance[i]))
+                out.append(ax.update(dev[i], d_ff[i], variance[i], steps=steps))
             else:
-                out.append(ax.update(dev[i], d_ff[i]))
-        return tuple(out)
+                out.append(ax.update(dev[i], d_ff[i], steps=steps))
+        return self._within_friction(out, d_ff)
+
+    def drive_demand(self, u):
+        """速度指令 u 在静止附近要求的总驱动力（N，力矩按 lever 折算）."""
+        f = [m * k * v for m, k, v in zip(self.inertia, self.k_in, u)]
+        return math.hypot(f[0], f[1]) + abs(f[2]) / self.lever
+
+    def _within_friction(self, u, d_ff):
+        """按摩擦限制缩小三轴指令，并告知各轴控制律实际下发的值."""
+        if self.friction_force is None:
+            return tuple(u)
+        demand = self.drive_demand(u)
+        if demand <= self.friction_force:
+            return tuple(u)
+        s = self.friction_force / demand
+        for ax, v, f in zip(self.axes, u, d_ff):
+            ax.rescale(v, s * v, f)
+        return tuple(s * v for v in u)
 
     def disturbance_estimate(self):
         """估计的外力 (F_x, F_y, M_z)（不含前馈部分）."""

@@ -281,7 +281,7 @@ def main():
     with open(os.path.join(out, 'launch.log'), errors='replace') as f, \
             open(os.path.join(out, 'task_layer.log'), 'w') as g:
         for line in f:
-            if '[task_skills' in line or '[task_executor' in line:
+            if '[task_skill' in line or '[task_executor' in line:
                 g.write(line)
     sanitize_paths(out)
     print(f'{args.config} seed {args.seed}: rc={rc}, {time.time() - t0:.0f} s → {out}',

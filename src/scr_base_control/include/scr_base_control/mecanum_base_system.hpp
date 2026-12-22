@@ -71,6 +71,7 @@ private:
   std::array<std::array<double, 2>, 4> roller_{};       // 辊子轴线单位向量（base_link 系）
   double mass_{1.0}, inertia_z_{1.0};
   double k_lin_{20.0}, k_ang_{20.0}, a_max_{5.0}, alpha_max_{10.0};
+  double drive_mu_{0.0};             // > 0：驱动力与力矩共用一个轮地摩擦限制（见 write()）
   double wheel_kp_{0.05};
   // 速度来源：true = 位姿差分（含 ODE 约束修正造成、但不出现在连杆速度中的位姿变化），
   // false = Gazebo 连杆速度（早期插件的做法）

@@ -14,6 +14,7 @@ find_package(rclcpp_lifecycle REQUIRED)
 find_package(realtime_tools REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(nav_msgs REQUIRED)
+find_package(rcl_interfaces REQUIRED)
 find_package(tf2_msgs REQUIRED)
 find_package(sensor_msgs REQUIRED)
 find_package(gazebo_dev REQUIRED)
@@ -26,7 +27,7 @@ include_directories(include)
 add_library(scr_base_control SHARED src/mecanum_drive_controller.cpp)
 ament_target_dependencies(scr_base_control
   controller_interface hardware_interface pluginlib rclcpp rclcpp_lifecycle realtime_tools
-  geometry_msgs nav_msgs tf2_msgs)
+  geometry_msgs nav_msgs rcl_interfaces tf2_msgs)
 pluginlib_export_plugin_description_file(controller_interface scr_base_control_plugins.xml)
 
 # 仿真硬件接口插件（gazebo_ros2_control 加载）

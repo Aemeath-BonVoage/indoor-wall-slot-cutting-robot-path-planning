@@ -5,6 +5,7 @@
   python3 run_station_test.py <规划文件> <结果目录> --seed 1 --hold dob [--ff 0.7]
       [--feed 0.0055 --plunge 0.0025 | --force-limit] [--ramp 2.0] [--no-split]
       [--material brick] [--apply-to base|tool] [--no-force] [--limits raised|default]
+      [--friction-mu 0.3 [--hold-mu 0.4]]
       [--set key=value ...] [--bag <目录>]
 
 - 切割力插件以话题方式取切深（执行器按轨迹时间表发布），力加在底盘（默认）或刀具上；
@@ -13,6 +14,8 @@
 - --hold 选择定点保持的控制律，--ff 给出前馈比例（0 = 不用前馈；0.7 表示假设模型低估
   切削力 30 %）；
 - --limits raised（默认）：底盘偏航力矩上限 I_z × 75 rad/s²、指令限幅 0.25 m/s / 4 rad/s；
+- --friction-mu 使底盘的驱动力与偏航力矩共用轮地摩擦上限 μ·M·g（取代 --limits 中的力矩上限）；
+  定点保持默认按同一个值工作，--hold-mu 给出不同的值（0 = 控制律不知道这一上限）；
 - --feed / --plunge 直接给出进给与下刀速度（m/s）；--force-limit 改由切割力模型给出上限；
 - --set 覆盖其余 arm_motion.* 参数。
 实际使用的技能服务器参数写入 <结果目录>/skill_params.yaml。运行前先 source 工作空间。
@@ -53,6 +56,8 @@ def skill_params(args):
     if args.ff > 0.0:
         hold.update(feedforward_topic='/cutting_force/expected_wrench',
                     feedforward_gain=args.ff)
+    if args.friction_mu is not None:
+        hold['friction_mu'] = args.friction_mu if args.hold_mu is None else args.hold_mu
     arm = dict(material=args.material, feed_ramp_time=args.ramp, split_plunge=not args.no_split,
                scale_dry_plunge=True, cut_dwell=args.cut_dwell)
     if args.force_limit:
@@ -88,6 +93,9 @@ def main():
     ap.add_argument('--force-seed', type=int, default=None,
                     help='材料不均匀性的种子（默认与 --seed 相同）')
     ap.add_argument('--limits', default='raised', choices=sorted(LIMITS))
+    ap.add_argument('--friction-mu', type=float, default=None, help='底盘的轮地摩擦系数')
+    ap.add_argument('--hold-mu', type=float, default=None,
+                    help='定点保持假设的摩擦系数（默认与 --friction-mu 相同，0 = 不知道）')
     ap.add_argument('--set', action='append', default=[], metavar='KEY=VALUE')
     ap.add_argument('--bag', help='同时录制 rosbag2 到该目录（仓库之外）')
     ap.add_argument('--timeout', type=float, default=3600.0, help='整次运行的上限（墙钟秒）')
@@ -105,6 +113,8 @@ def main():
     launch = ['ros2', 'launch', 'scr_bringup', 'sim_nav.launch.py', 'gui:=false', 'rviz:=false',
               f'odom_seed:={args.seed}', f'alignment_params:={params_file}']
     launch += LIMITS[args.limits]['launch']
+    if args.friction_mu is not None:
+        launch.append(f'base_friction_mu:={args.friction_mu}')
     if not args.no_force:
         from scr_arm_controller.cutting_force import MATERIALS
         seed = args.seed if args.force_seed is None else args.force_seed
@@ -132,7 +142,7 @@ def main():
     with open(os.path.join(out, 'launch.log'), errors='replace') as f, \
             open(os.path.join(out, 'task_layer.log'), 'w') as g:
         for line in f:
-            if '[task_skills' in line or '[task_executor' in line or 'scr_cutting_force' in line:
+            if '[task_skill' in line or '[task_executor' in line or 'scr_cutting_force' in line:
                 g.write(line)
     portable_logs(out)
     print(f'{os.path.basename(out)} seed {args.seed}: rc={rc}, {time.time() - t0:.0f} s',

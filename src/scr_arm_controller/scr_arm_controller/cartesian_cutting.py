@@ -8,6 +8,7 @@ from rclpy.node import Node
 from rclpy.action import ActionClient
 from builtin_interfaces.msg import Duration as DurationMsg
 from builtin_interfaces.msg import Time as TimeMsg
+from action_msgs.msg import GoalStatus
 from control_msgs.action import FollowJointTrajectory
 from control_msgs.msg import JointTrajectoryControllerState
 from trajectory_msgs.msg import JointTrajectoryPoint
@@ -16,8 +17,11 @@ from scr_arm_controller.arm_trajectory import plan_trajectory
 
 
 class CartesianCuttingController(Node):
+    RESULT_MARGIN = 10.0        # 秒：等待接受 / 等待结果超出轨迹时长的余量
+
     def __init__(self):
         super().__init__('cartesian_cutting_controller')
+        self.should_abort = None        # 调用方的中止请求（返回 bool 的函数），等待期间检查
 
         # 创建Action客户端
         self._action_client = ActionClient(
@@ -33,9 +37,9 @@ class CartesianCuttingController(Node):
         # 关节名称
         self.joint_names = ['joint1', 'joint2', 'joint3', 'joint4']
 
-        # 控制器状态（连续轨迹的起点与时间基准）。控制器按 /clock 的节拍（10 Hz）发布，
-        # 时间戳即发布时刻的仿真时间。队列深度 1：本节点只在等待动作结果时处理回调，
-        # 其间积压的旧消息不需要保留。不用 /joint_states：它以控制周期（1 kHz）发布
+        # 控制器状态（连续轨迹的起点与时间基准）。控制器以 50 Hz 发布，时间戳取自 /clock，
+        # 因此也受 /clock 节拍的限制（gazebo_ros 默认 10 Hz，本项目设为 100 Hz）。队列深度 1：
+        # 本节点只在等待动作结果时处理回调，其间积压的旧消息不需要保留
         self._arm_state = None          # (时间戳 秒, [j1, j2, j3, j4])
         self._arm_state_count = 0
         self.create_subscription(JointTrajectoryControllerState,
@@ -182,21 +186,87 @@ class CartesianCuttingController(Node):
 
         self.get_logger().info(f'发送目标: {joint_positions}')
         marks = [self._mark()]
-        future = self._action_client.send_goal_async(goal_msg)
-        rclpy.spin_until_future_complete(self, future)
-        marks.append(self._mark())
+        outcome, _ = self._execute_goal(goal_msg, duration, marks)
+        if outcome == 'done':
+            self._log_timing(duration, marks)
+        return outcome == 'done'
 
+    def _wait(self, future, sim_limit, should_abort=None):
+        """
+        处理本节点回调直到 future 完成 → 'done' / 'aborted' / 'timeout'.
+
+        时限按仿真时间计；另有 10 倍的墙钟上限，仿真时钟停走时也能返回。
+        """
+        w0, s0 = self._mark()
+        while rclpy.ok() and not future.done():
+            rclpy.spin_once(self, timeout_sec=0.02)
+            if should_abort is not None and should_abort():
+                return 'aborted'
+            w, s = self._mark()
+            if s - s0 > sim_limit or w - w0 > 10.0 * sim_limit:
+                return 'timeout'
+        return 'done' if future.done() else 'aborted'
+
+    def _execute_goal(self, goal_msg, duration, marks, on_accept=None, should_abort=None):
+        """
+        发送一个轨迹目标并等到结束 → (结局, error_code).
+
+        结局：'done'（控制器报告成功）/ 'rejected' / 'failed'（控制器报告失败）/
+        'aborted'（should_abort() 为真，目标已请求取消）/ 'timeout'。
+        等待接受与等待结果都有时限（RESULT_MARGIN）：动作的响应偶尔晚到约 3 s，时限取在它
+        之上；真正丢失的响应不会让技能一直等下去。
+        """
+        log = self.get_logger()
+        should_abort = should_abort or self.should_abort
+        future = self._action_client.send_goal_async(goal_msg)
+        state = self._wait(future, self.RESULT_MARGIN)
+        marks.append(self._mark())
+        if state != 'done':
+            log.error(f'等待控制器接受目标：{state}')
+            self._cancel_late_goal(future, should_abort)
+            return state, None
         goal_handle = future.result()
         if not goal_handle.accepted:
-            self.get_logger().error('目标被拒绝')
-            return False
-
+            log.error('目标被拒绝')
+            return 'rejected', None
+        if on_accept is not None:
+            on_accept()
         result_future = goal_handle.get_result_async()
-        rclpy.spin_until_future_complete(self, result_future)
+        state = self._wait(result_future, duration + self.RESULT_MARGIN, should_abort)
         marks.append(self._mark())
-        self._log_timing(duration, marks)
+        if state != 'done':
+            goal_handle.cancel_goal_async()
+            if state == 'timeout':
+                log.error(f'轨迹结果超时（时长 {duration:.1f} s + {self.RESULT_MARGIN:.0f} s），已取消')
+            return state, None
+        code = result_future.result().result.error_code
+        if (result_future.result().status != GoalStatus.STATUS_SUCCEEDED
+                or code != FollowJointTrajectory.Result.SUCCESSFUL):
+            log.error(f'轨迹执行失败：status = {result_future.result().status}，'
+                      f'error_code = {code}')
+            return 'failed', code
+        return 'done', code
 
-        return True
+    def _cancel_late_goal(self, future, should_abort=None):
+        """
+        时限内没有等到应答的目标：再等一段时间，被接受就立即取消，不留下无人等待的运动.
+
+        本节点只在等待期间处理回调，挂在 future 上的回调要到下一次等待才会执行，因此先在
+        返回之前再等一段；仍没有应答或已请求取消时才留给回调处理。
+        """
+        def cancel(f):
+            if f.result() is not None and f.result().accepted:
+                self.get_logger().warn('目标在时限之后才被接受，请求取消')
+                return f.result().cancel_goal_async()
+            return None
+
+        if self._wait(future, 2.0 * self.RESULT_MARGIN, should_abort) == 'done':
+            request = cancel(future)
+            if request is not None:
+                self._wait(request, 1.0)
+        else:
+            self.get_logger().error('控制器始终没有应答，无法确认目标是否已被接受')
+            future.add_done_callback(cancel)
 
     def _mark(self):
         """(墙钟, 仿真时间) 秒，用于轨迹目标往返的计时."""
@@ -243,8 +313,8 @@ class CartesianCuttingController(Node):
         轨迹由 arm_trajectory.plan_trajectory 生成，一次发给 joint_trajectory_controller。
         轨迹的起始时刻取“最新控制器状态的时间戳 + start_lead”写进消息头，因此各段的起止
         时刻在仿真时间上是确定的：目标被接受后调用 on_start(起始时刻, 轨迹)，调用方据此
-        提前给出各段的时间表（阶段标注），不依赖执行期间的回调时序。控制器状态最多滞后
-        一个 /clock 周期（0.1 s），start_lead 须大于它，轨迹才从头执行。
+        提前给出各段的时间表（阶段标注），不依赖执行期间的回调时序。控制器状态有滞后（一个
+        发布周期；/clock 为 10 Hz 时最多 0.1 s），start_lead 须大于它，轨迹才从头执行。
         should_abort() 为真时取消轨迹（控制器保持当前位置）。
         返回 (是否完成, ArmTrajectory 或 None)。
         """
@@ -282,31 +352,13 @@ class CartesianCuttingController(Node):
             f'时长 {traj.duration:.2f} s，起始时刻 {t_start:.3f} s')
 
         marks = [self._mark()]
-        future = self._action_client.send_goal_async(goal_msg)
-        rclpy.spin_until_future_complete(self, future)
-        marks.append(self._mark())
-        goal_handle = future.result()
-        if not goal_handle.accepted:
-            self.get_logger().error('目标被拒绝')
+        accept = None if on_start is None else (lambda: on_start(t_start, traj))
+        # 连续轨迹从 t_start 开始，时限与额外耗时都按它计
+        total = traj.duration + (t_start - marks[0][1])
+        outcome, _ = self._execute_goal(goal_msg, total, marks, accept, should_abort)
+        if outcome != 'done':
             return False, traj
-        if on_start is not None:
-            on_start(t_start, traj)
-        result_future = goal_handle.get_result_async()
-        cancelled = False
-        while rclpy.ok() and not result_future.done():
-            rclpy.spin_once(self, timeout_sec=0.02)
-            if not cancelled and should_abort is not None and should_abort():
-                goal_handle.cancel_goal_async()
-                cancelled = True
-        if cancelled or not result_future.done():
-            return False, traj
-        marks.append(self._mark())
-        # 连续轨迹从 t_start 开始：额外耗时按 t_start 计
-        self._log_timing(traj.duration + (t_start - marks[0][1]), marks)
-        code = result_future.result().result.error_code
-        if code != FollowJointTrajectory.Result.SUCCESSFUL:
-            self.get_logger().error(f'轨迹执行失败：error_code = {code}')
-            return False, traj
+        self._log_timing(total, marks)
         return True, traj
 
     def move_to_cartesian(self, x, y, z, rotation=0.0, duration=3.0):

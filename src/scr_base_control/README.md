@@ -2,7 +2,7 @@
 
 麦克纳姆底盘的 ros2_control 实现：一个控制器插件（仿真与真机共用）和一个 Gazebo 仿真硬件接口插件。
 
-Humble 的 `ros2_controllers` 没有麦克纳姆轮控制器（`mecanum_drive_controller` 从 Jazzy 开始提供），因此按 `diff_drive_controller` 的结构自行实现；硬件接口按 `gazebo_ros2_control` 的 `GazeboSystemInterface` 插件机制实现，和机械臂使用的 `GazeboSystem` 并存于同一个控制器管理器。
+控制器按 `diff_drive_controller` 的结构实现；硬件接口按 `gazebo_ros2_control` 的 `GazeboSystemInterface` 插件机制实现，和机械臂使用的 `GazeboSystem` 并存于同一个控制器管理器。
 
 ```
 /cmd_vel ─▶ base_controller (MecanumDriveController) ─velocity 命令接口─▶ ScrMecanumBaseSystem ─▶ Gazebo
@@ -24,6 +24,17 @@ Humble 的 `ros2_controllers` 没有麦克纳姆轮控制器（`mecanum_drive_co
 | `pose_covariance_diagonal` / `twist_covariance_diagonal` | 见源码 | 融合时的权重 |
 | `average_twist` | true | 里程计的 twist 取两次发布之间的平均速度，与位姿积分一致；false 时为发布那一拍的瞬时速度，EKF 积分后在 mm/s 级运动下有偏差（[执行层排查](../../docs/experiments/execution_issues/README.md) 第 5 节）。可在运行中切换 |
 
+**与上游 `mecanum_drive_controller` 的关系。** `ros2_controllers` 在 Humble 上也提供 [`mecanum_drive_controller`](https://index.ros.org/p/mecanum_drive_controller/)（2.43.0 起），用同样的四个轮 `velocity` 接口，硬件接口原则上可以直接配合它使用（没有试过）。本控制器保留的理由是它多出的几项：
+
+| 项目 | 本控制器 | 上游（Humble，2.54.1） |
+|---|---|---|
+| 里程计 twist | 两次发布之间的平均速度，与位姿积分一致（`average_twist`） | 当拍的瞬时速度 |
+| 里程计发布频率 | `publish_rate`（默认 50 Hz） | 没有这一参数，每个控制周期发布一次 |
+| 位姿积分 | 二阶 Runge–Kutta | 一阶 |
+| 运动学代码 | 与仿真硬件接口的编码器误差模型共用（`mecanum_kinematics.hpp`），一起做单元测试 | 自成一体 |
+
+上游有而这里没有的：链式接口（可接在其他控制器后面）、`base_link` 相对轮系中心的偏移、带时间戳的速度指令。
+
 运动学约定（`k = (wheel_separation_x + wheel_separation_y) / 2`）：
 
 ```
@@ -42,7 +53,9 @@ Humble 的 `ros2_controllers` 没有麦克纳姆轮控制器（`mecanum_drive_co
 
 接触力在插件中计算，而不是用 ODE 的各向异性摩擦（`fdir1`）：Gazebo Classic 中 `fdir1` 只能在碰撞体自身坐标系中表达，轮子转动时摩擦方向跟着转，无法表达麦克纳姆辊子在底盘中的固定方向。`wheels` 的跟踪与里程计都不如 `force`（见 `docs/experiments/system_modernization`），默认仍用 `force`。
 
-**底盘实际速度的来源**（`velocity_source`，默认 `pose`）：由相邻物理步的 base_link 位姿差分并低通（5 ms）得到，而不是 Gazebo 的连杆速度。Gazebo 中底盘有一部分转动（零速度指令下约 0.08°/s）只出现在位姿里、不出现在连杆速度里，用连杆速度做速度闭环时这部分转动不受控制，编码器与陀螺也测不到。`link` 恢复早期插件的做法。
+**驱动上限**（`force`）：驱动力与力矩默认各自限幅，`max_accel`（5 m/s²）与 `max_ang_accel`（10 rad/s²）乘以质量、转动惯量，对应启动参数 `base_max_accel`、`base_max_ang_accel`。给出 `drive_mu`（启动参数 `base_friction_mu`）时改为共用一个轮地摩擦限制 `|F| + |M_z| / l ≤ μ·M·g`（`l` 为接地点到底盘中心的距离），上面两项不起作用；做带切割力的运行时应与定点保持的 `hold.friction_mu` 取同一个值。
+
+**底盘实际速度的来源**（`velocity_source`，默认 `pose`）：由相邻物理步的 base_link 位姿差分并低通（5 ms）得到，而不是 Gazebo 的连杆速度。Gazebo 中底盘有一部分转动（零速度指令下约 0.08°/s）只出现在位姿里、不出现在连杆速度里，用连杆速度做速度闭环时这部分转动不受控制，编码器与陀螺也测不到。`wheels` 的接触滑移同样用这一速度计算。`link` 恢复早期插件的做法。
 
 **模拟陀螺**：硬件接口同时按 `imu_rate`（默认 100 Hz）在 `/imu` 发布 `sensor_msgs/Imu`，角速度取同一个位姿差分角速度，加白噪声 `gyro_noise`（0.001 rad/s）与零偏 `gyro_bias`（5 × 10⁻⁵ rad/s，随机符号）；不提供姿态与加速度（协方差 −1）。这是仿真专用的传感器模型，真机上由 IMU 驱动发布同一话题。
 

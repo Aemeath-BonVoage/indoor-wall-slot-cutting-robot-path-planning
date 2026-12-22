@@ -1,0 +1,96 @@
+# 换墙面验证：outside（有停靠站在标记范围之外 0.8 m 以上）
+# 由 select_walls.py 生成，种子 50004
+wall:
+  frame_id: map
+  left_end:
+  - 9.925
+  - -3.925
+  right_end:
+  - 5.075
+  - -3.925
+  height: 2.8
+  load_bearing: false
+obstacles:
+- kind: beam
+  label: 梁
+  u: 0.0
+  v: 2.35
+  w: 4.85
+  h: 0.45
+- kind: box
+  label: 已有弱电口
+  u: 3.56
+  v: 0.26
+  w: 0.09
+  h: 0.09
+- kind: box
+  label: 黄色定位标记
+  u: 1.48
+  v: 0.57
+  w: 0.05
+  h: 0.05
+- kind: box
+  label: AprilTag 0
+  u: 1.44
+  v: 0.64
+  w: 0.12
+  h: 0.12
+- kind: box
+  label: AprilTag 2
+  u: 2.04
+  v: 0.64
+  w: 0.12
+  h: 0.12
+- kind: box
+  label: AprilTag 4
+  u: 2.64
+  v: 0.64
+  w: 0.12
+  h: 0.12
+tasks:
+- start:
+  - 0.91
+  - 0.3
+  start_label: 已有插座
+  goal:
+  - 2.26
+  - 0.3
+  goal_label: 新插座
+  circuit: strong
+  start_box:
+    u: 0.87
+    v: 0.26
+    w: 0.09
+    h: 0.09
+  goal_box:
+    u: 2.22
+    v: 0.26
+    w: 0.09
+    h: 0.09
+- start:
+  - 2.94
+  - 0.3
+  start_label: 已有插座
+  goal:
+  - 4.0
+  - 0.55
+  goal_label: 电视柜插座
+  circuit: strong
+  start_box:
+    u: 2.9
+    v: 0.26
+    w: 0.09
+    h: 0.09
+  goal_box:
+    u: 3.96
+    v: 0.51
+    w: 0.09
+    h: 0.09
+options:
+  restrict_to_reach: true
+  retract_between_turns: true
+  duration: 2.0
+  partition: dp
+  order: sweep
+  routes: joint
+  time_model: traj_v1

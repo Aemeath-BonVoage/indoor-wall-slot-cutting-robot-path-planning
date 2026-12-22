@@ -131,6 +131,18 @@ TEST(TwistAverager, MeanMatchesDisplacementUnderPhaseLockedRipple)
   EXPECT_GT(std::abs(sampled - disp), 10.0 * std::abs(averaged - disp) + 1e-5);
 }
 
+TEST(FrictionScale, SharedLimitForForceAndMoment)
+{
+  const double lever = 0.386, limit = 90.0;
+  EXPECT_DOUBLE_EQ(scr_base_control::frictionScale(30.0, 40.0, 10.0, lever, limit), 1.0);
+  for (const double mz : {0.0, 25.0, -60.0}) {
+    const double fx = 80.0, fy = -60.0;
+    const double s = scr_base_control::frictionScale(fx, fy, mz, lever, limit);
+    EXPECT_LT(s, 1.0);
+    EXPECT_NEAR(std::hypot(s * fx, s * fy) + std::abs(s * mz) / lever, limit, 1e-9);
+  }
+}
+
 TEST(TwistAverager, EmptyIntervalReturnsLastSample)
 {
   scr_base_control::TwistAverager avg;

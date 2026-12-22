@@ -251,6 +251,26 @@ def test_ros_wrapper_defaults_to_known_map_and_saves_estimate(tmp_path):
     assert nxt.ekf.tag_sigma(4) == pytest.approx(math.sqrt(cov[1, 1]))
 
 
+def test_pose_newer_than_the_odometry_is_extrapolated():
+    """测量比最新一帧里程计新（≤ 50 ms）时按当前速度外推，更新则不用."""
+    wsr = pytest.importorskip('scr_arm_controller.wall_estimator_ros')
+    est = wsr.WallStateEstimator(_StubNode(), _StubServo(), estimate_topic='')
+    pose, v, w = [0.0, 0.0, 0.3], (0.15, -0.05), 0.1
+    for k in range(20):                                     # 50 Hz，匀速边走边转
+        est._hist.append((1.0 + 0.02 * k, tuple(pose), (*v, w)))
+        last = tuple(pose)
+        c, s = math.cos(pose[2]), math.sin(pose[2])
+        pose = [pose[0] + (c * v[0] - s * v[1]) * 0.02,
+                pose[1] + (s * v[0] + c * v[1]) * 0.02, pose[2] + w * 0.02]
+    t = est._hist[-1][0]
+    assert est.pose_at(t) == pytest.approx(last)
+    p = est.pose_at(t + 0.02)
+    assert math.hypot(p[0] - pose[0], p[1] - pose[1]) < 5e-5 and abs(p[2] - pose[2]) < 1e-6
+    assert est.pose_at(t + 0.06) is None and est.pose_at(0.9) is None
+    est._hist = type(est._hist)([(5.0, (1.0, 2.0, 0.1), (0.0, 0.0, 0.0))])      # 只有一帧
+    assert est.pose_at(5.03) == pytest.approx((1.0, 2.0, 0.1))
+
+
 def test_updates_inside_the_save_period_are_written_by_flush(tmp_path):
     """最后一站才第一次看到的标记：限频窗口内的更新由 flush_map() 写出（Gazebo 中发现的缺陷）."""
     import yaml

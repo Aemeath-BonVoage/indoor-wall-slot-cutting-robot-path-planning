@@ -107,6 +107,15 @@ private:
   double t_{0.0};
 };
 
+// 驱动力 (fx, fy) 与偏航力矩 mz 由同一组轮地接触提供，共用一个上限：
+// |F| + |mz| / lever ≤ limit，lever 为接地点到底盘中心的距离（各向同性近似，与
+// scr_arm_controller 的 PlanarHold 相同）。返回应乘在三个分量上的比例（≤ 1）
+inline double frictionScale(double fx, double fy, double mz, double lever, double limit)
+{
+  const double demand = std::hypot(fx, fy) + std::abs(mz) / lever;
+  return demand > limit ? limit / demand : 1.0;
+}
+
 }  // namespace scr_base_control
 
 #endif  // SCR_BASE_CONTROL__MECANUM_KINEMATICS_HPP_

@@ -81,6 +81,9 @@ def generate_launch_description():
                                                          'arm_motion.yaml'),
                               description='Arm motion parameters while cutting (arm_motion.*): '
                                           'continuous trajectory limits or point-to-point mode'),
+        DeclareLaunchArgument('gazebo_params', default_value=os.path.join(
+                                  desc_share, 'config', 'gazebo.yaml'),
+                              description='Parameter file of the gazebo node (/clock rate)'),
         DeclareLaunchArgument('cutting_force', default_value='false',
                               description='Load the cutting-force plugin (scr_cutting_force)'),
         DeclareLaunchArgument('cutting_force_params', default_value='',
@@ -91,6 +94,9 @@ def generate_launch_description():
         DeclareLaunchArgument('base_max_ang_accel', default_value='',
                               description='Drive torque limit of the force plant as an angular '
                                           'acceleration (rad/s^2); empty = plugin default'),
+        DeclareLaunchArgument('base_friction_mu', default_value='',
+                              description='One wheel-floor friction limit for the drive force '
+                                          'and torque of the force plant (replaces both above)'),
     ]
 
     gazebo = IncludeLaunchDescription(
@@ -104,10 +110,12 @@ def generate_launch_description():
             'odom_error': LaunchConfiguration('odom_error'),
             'odom_seed': LaunchConfiguration('odom_seed'),
             'localization': LaunchConfiguration('localization'),
+            'gazebo_params': LaunchConfiguration('gazebo_params'),
             'cutting_force': LaunchConfiguration('cutting_force'),
             'cutting_force_params': LaunchConfiguration('cutting_force_params'),
             'base_max_accel': LaunchConfiguration('base_max_accel'),
             'base_max_ang_accel': LaunchConfiguration('base_max_ang_accel'),
+            'base_friction_mu': LaunchConfiguration('base_friction_mu'),
         }.items(),
     )
 

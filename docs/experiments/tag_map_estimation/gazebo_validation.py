@@ -7,7 +7,7 @@
 读取 gazebo_runs/<运行名>/（run_gazebo.sh 的输出）与 along_wall_accuracy/runs/ 中的对照运行，
 站点误差与离线仿真器的符号相同：e = û − u = −(lateral_mm − sensed_lateral_mm)。
 输出：
-  gazebo_runs.csv          每次运行：11 站补偿后刀尖沿墙误差（最大 / 带符号平均）、地图估计
+  gazebo_runs.csv          每次运行：11 站沿墙估计误差 û − u（最大 / 带符号平均）、地图估计
                            （ID 2 / ID 4 的误差与导出 σ、归一化误差、2 维 NEES）、各标记的
                            接受率、覆盖率、恢复次数
   gazebo_vs_prediction.csv 每个配置：Gazebo 结果与预期（每次最大的平均与 5–95 分位、
@@ -136,7 +136,7 @@ def map_history(d):
         return rows
     pat = re.compile(r'ID (\d+) u = ([\d.\-]+) ± ([\d.]+) mm')
     for line in open(path, errors='replace'):
-        m = re.search(r'\[(\d+\.\d+)\] \[task_skills\]: 标记地图估计：(.*)', line)
+        m = re.search(r'\[(\d+\.\d+)\] \[task_skills\w*\]: 标记地图估计：(.*)', line)
         if not m:
             continue
         t = float(m.group(1))

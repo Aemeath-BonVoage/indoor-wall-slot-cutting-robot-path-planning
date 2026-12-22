@@ -36,16 +36,38 @@ def detect_marker(bgr, hsv_lower=(20, 100, 100), hsv_upper=(30, 255, 255), min_a
     return {'u': m['m10'] / m['m00'], 'v': m['m01'] / m['m00'], 'area': float(area)}
 
 
+def dominant_line(pts, tol, step=4, min_base=0.1):
+    """
+    点集中内点最多的直线 → 内点掩码.
+
+    候选直线取每隔 step 个点两两相连（相距至少 min_base 米），内点为到直线距离小于 tol 的点。
+    """
+    q = pts[::step]
+    i, j = np.triu_indices(len(q), k=1)
+    t = q[j] - q[i]
+    length = np.linalg.norm(t, axis=1)
+    ok = length > min_base
+    if not ok.any():
+        return np.ones(len(pts), dtype=bool)
+    n = np.stack([-t[ok, 1], t[ok, 0]], axis=1) / length[ok, None]
+    inliers = np.abs(n @ pts.T - np.sum(n * q[i[ok]], axis=1)[:, None]) < tol
+    return inliers[int(np.argmax(inliers.sum(axis=1)))]
+
+
 def fit_wall(ranges, angle_min, angle_increment, half_fov=math.radians(35.0),
-             max_range=4.0, min_points=10, inlier_tol=0.03, iterations=3):
+             max_range=4.0, min_points=10, inlier_tol=0.03, iterations=3, split_rms=0.015):
     """
     在雷达正前方 ±half_fov 内拟合墙面直线.
 
     直线表示为 n·p = d（n 为指向墙面的单位法向，d > 0 为垂直距离）。
-    采用总体最小二乘 + 迭代剔除离群点。
+    采用总体最小二乘 + 迭代剔除离群点。全部点的拟合残差超过 split_rms（米，约为测距噪声的
+    1.5 倍）时视场内有不止一个面（门洞边缘、退进墙面的门扇、墙角），先选出内点最多的一个面
+    再拟合。只退进几厘米的面与测距噪声难以分开，门边 0.3 m 以内的拟合仍会偏几毫米、1–2°。
 
-    返回 dict(yaw_error, distance, normal, inliers, rms)，失败返回 None。
+    返回 dict(yaw_error, distance, normal, inliers, rms, corr, cov)，失败返回 None。
     yaw_error：机器人需要转过的角度（逆时针为正），使 x 轴正对墙面法向。
+    corr：视场内全部点的残差在相邻光束之间的相关系数。只有一个平面时残差是测距噪声，约为 0
+    （标准差 1/√点数），有第二个面（哪怕只差 2–3 cm）时明显大于 0；不依赖噪声的大小。
     """
     r = np.asarray(ranges, dtype=float)
     a = angle_min + angle_increment * np.arange(len(r))
@@ -56,6 +78,8 @@ def fit_wall(ranges, angle_min, angle_increment, half_fov=math.radians(35.0),
     pts = np.stack([r[keep] * np.cos(a[keep]), r[keep] * np.sin(a[keep])], axis=1)
 
     mask = np.ones(len(pts), dtype=bool)
+    if np.linalg.svd(pts - pts.mean(axis=0), compute_uv=False)[-1] > split_rms * len(pts) ** 0.5:
+        mask = dominant_line(pts, split_rms)
     n = d = None
     for _ in range(iterations):
         p = pts[mask]
@@ -71,12 +95,14 @@ def fit_wall(ranges, angle_min, angle_increment, half_fov=math.radians(35.0),
         mask = resid < max(inlier_tol, 3.0 * np.std(resid[mask]))
     p = pts[mask]
     rms = float(np.sqrt(np.mean((p @ n - d) ** 2)))
+    e = pts @ n - d
     return {
         'yaw_error': float(math.atan2(n[1], n[0])),
         'distance': d,
         'normal': (float(n[0]), float(n[1])),
         'inliers': int(mask.sum()),
         'rms': rms,
+        'corr': float(e[1:] @ e[:-1] / max(float(e @ e), 1e-12)),
         'cov': line_fit_covariance(p, n, rms),
     }
 

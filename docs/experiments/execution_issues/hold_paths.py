@@ -16,8 +16,9 @@ align：只启动 Gazebo（scr_description gazebo.launch.py，不启动 Nav2 与
 （种子 42，与 alignment_benchmark 相同的生成方式）各做一次精对位，到位后定点保持 HOLD_S 秒
 并记录真值；之后在同一个仿真中运行 teach_alignment_offset（同样覆盖 hold.mode），记录
 示教期间的真值。两个工具的里程计话题都设为 /wheel/odom（与任务层相同，50 Hz）：节点默认的
-/odom 由 EKF 发布，仿真中只有 10 Hz，激光与图像的时间戳常落在里程计历史之外，无法做延迟
-补偿，两个工具都得不到测量（第 6.4 节）。--odom 可改回。
+/odom 由 EKF 发布，/clock 为 10 Hz 时（本实验当时的配置，--clock-hz 10）也只有 10 Hz，激光与
+图像的时间戳常落在里程计历史之外，无法做延迟补偿，两个工具都得不到测量（第 6.4 节）。--odom
+可改回。
 
 仿真与 ROS 通信隔离在 ROS_DOMAIN_ID = 49、GAZEBO_MASTER_URI = http://localhost:11353。
 运行前先 source 工作空间。
@@ -148,7 +149,7 @@ def run_task(args, out):
     with open(os.path.join(out, 'launch.log'), errors='replace') as f, \
             open(os.path.join(out, 'task_layer.log'), 'w') as g:
         for line in f:
-            if '[task_skills' in line or '[task_executor' in line:
+            if '[task_skill' in line or '[task_executor' in line:
                 g.write(line)
     with open(os.path.join(out, 'summary.yaml'), 'w') as f:
         yaml.safe_dump(summary, f, sort_keys=False)
@@ -157,9 +158,12 @@ def run_task(args, out):
 
 
 # ---------------------------------------------------------------- 精对位 + 示教
-def gazebo_cmd(seed):
-    return ['ros2', 'launch', 'scr_description', 'gazebo.launch.py', 'gui:=false',
-            f'odom_seed:={seed}']
+def gazebo_cmd(args, out):
+    cmd = ['ros2', 'launch', 'scr_description', 'gazebo.launch.py', 'gui:=false',
+           f'odom_seed:={args.seed}']
+    if args.clock_hz:
+        cmd.append('gazebo_params:=' + ss.clock_params(out, args.clock_hz))
+    return cmd
 
 
 def run_align(args, out):
@@ -174,12 +178,12 @@ def run_align(args, out):
     teach_cmd = ['ros2', 'run', 'scr_arm_controller', 'teach_alignment_offset', '--out',
                  os.path.join(out, 'taught.yaml')] + ros_args
     with open(os.path.join(out, 'command.txt'), 'w') as f:
-        f.write(' '.join(gazebo_cmd(args.seed)) + '\n'
+        f.write(rv.portable(' '.join(gazebo_cmd(args, out))) + '\n'
                 + f'hold_paths.py align: v2 精对位 × {TRIALS}（起点种子 42），到位后保持 '
                   f'{HOLD_S:.0f} s；hold.mode:={hold}，odom_topic:={args.odom}\n'
                 + rv.portable(' '.join(teach_cmd)) + '\n')
     log = open(os.path.join(out, 'launch.log'), 'w')
-    sim = subprocess.Popen(gazebo_cmd(args.seed), env=env, stdout=log, stderr=subprocess.STDOUT,
+    sim = subprocess.Popen(gazebo_cmd(args, out), env=env, stdout=log, stderr=subprocess.STDOUT,
                            start_new_session=True)
     rows, trace, summary = [], [], dict(path='align_teach', hold=hold, seed=args.seed)
     try:
@@ -279,10 +283,12 @@ def run_align(args, out):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.strip().split('\n')[0])
     ap.add_argument('path', choices=['task', 'align'])
-    ap.add_argument('--hold', default='', help='hold.mode（空 = 默认 p）')
+    ap.add_argument('--hold', default='', help='hold.mode（空 = base_hold.py 的默认值）')
     ap.add_argument('--seed', type=int, default=1)
     ap.add_argument('--out', required=True)
     ap.add_argument('--odom', default='/wheel/odom', help='align：两个工具的 odom_topic')
+    ap.add_argument('--clock-hz', type=float, default=0.0,
+                    help='align：/clock 的发布频率（0 = 启动文件的默认值；取 10 时 /odom 也只有 10 Hz）')
     ap.add_argument('--timeout', type=float, default=900.0)
     ap.add_argument('--startup-timeout', type=float, default=240.0)
     args = ap.parse_args()

@@ -211,6 +211,23 @@ class WallEKF:
         return self._update('wall', (distance, phi), np.asarray(R, dtype=float),
                             self.h_wall, self.H_wall, angle_rows=(1,))
 
+    def check_wall(self, distance, phi, R):
+        """墙面测量与当前估计之差 (Δd, Δφ) 及其归一化平方 NIS（不更新状态）."""
+        Xs = self.x[:3] + self.offset
+        y = np.array([distance, phi]) - self.h_wall(Xs)
+        y[1] = wrap(y[1])
+        H = self.H_wall(Xs)
+        return y, float(y @ np.linalg.solve(H @ self.P[:3, :3] @ H.T + R, y))
+
+    def set_wall(self, distance, phi, R):
+        """按墙面测量重新确定 d 与 ψ（协方差 R）；其余状态保留，与 d、ψ 的相关清零."""
+        i, J = [0, 2], np.diag([1.0, -1.0])
+        self.x[0] = distance - self.offset[0]
+        self.x[2] = wrap(-phi - self.offset[2])
+        self.P[i, :] = 0.0
+        self.P[:, i] = 0.0
+        self.P[np.ix_(i, i)] = J @ np.asarray(R, dtype=float) @ J
+
     def update_tag(self, p_base, R, u_tag=0.0, sigma_map=0.0):
         """
         标记中心在 base_link 水平面内的位置 (x, y)（米）及其 2×2 协方差.

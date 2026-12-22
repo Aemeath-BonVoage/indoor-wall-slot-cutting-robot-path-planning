@@ -15,12 +15,13 @@
 | `wall_ekf.py` | 纯算法：墙面相对状态 (d, u, ψ) 的 EKF，里程计增量预测，激光与标记更新（标记地图中的沿墙偏移 `u_i`，位置误差计入测量噪声），χ² 门限；可选第四个状态：里程计横移比例修正 `s`（真实横移 = (1 + s) × 里程计横移），重新对位时保留 | 否 |
 | `tag_map_slam.py` | 纯算法：标记地图在线估计 `TagMapEKF`（非参考标记的沿墙位置作为 EKF 状态，地图与横移比例在重新对位时保留），带协方差的地图读写，批量最小二乘的交叉检查；任务结束与每次残差测量后写出地图；由 `alignment.estimate_tag_map` 控制，默认开启，只在同时估计横移比例时生效（[报告](../../docs/experiments/tag_map_estimation/README.md)） | 否 |
 | `tag_map.py` | 纯算法：标记地图 `TagMap`（标记 ID → 沿墙位置 `u` 与位置误差），YAML 读写与校验、子地图、加扰动（实验用）、相对路径解析 | 否 |
-| `wall_estimator_ros.py` | EKF 的 ROS 封装：按时间戳经里程计历史补偿测量延迟（估计横移比例时按修正后的增量），画面中每个地图内标记都参与更新，累计无标记更新的沿墙行程 `odom_since_fix`，每个估计周期发布 `/task_skills/wall_estimate` | 是 |
+| `wall_estimator_ros.py` | EKF 的 ROS 封装：取里程计已覆盖到的最新一帧激光与图像，按时间戳经里程计历史补偿测量延迟（估计横移比例时按修正后的增量），检查测量是否过期、底盘是否有里程计没有反映的转动，画面中每个地图内标记都参与更新，累计无标记更新的沿墙行程 `odom_since_fix`，每个估计周期发布 `/task_skills/wall_estimate` | 是 |
 | `docking_control.py` | 纯算法：平方根整形饱和比例律、速度 / 加速度限幅、收敛判据（误差 + 静止 + 估计不确定度） | 否 |
 | `teach_alignment_offset.py` | 示教零位标定：在真值参考位姿处求估计器的静态偏置，输出 ROS 参数文件 | 是 |
 | `visual_servo.py` | 纯算法（第一版精对位，保留为基线）：HSV 定位标记检测、激光墙面拟合（总体最小二乘 + 离群点剔除）、像素反投影、射线与墙面求交、PBVS 误差与全向底盘速度指令 | 否 |
 | `visual_servo_ros.py` | `WallMarkerServo`：订阅激光、图像、相机内参，查询 TF，输出滤波后的墙面与标记测量（检测画面中全部地图内 ID）；包含主点修正 | 是 |
-| `base_hold.py` | `BaseHold`：定点保持，每收到一帧里程计（50 Hz）计算一次指令，并用真值记录保持期间的最大漂移；参数 `hold.mode` 选择控制律 `dob`（默认）/ `p` / `pi` / `pid` / `lqg`，里程计周期偏离设计值一半以上时退回比例控制，`hold.feedforward_topic` 接收预计的切削力旋量作前馈（Gazebo 中的验证见[报告](../../docs/experiments/cutting_force/README.md)第 10 节） | 是 |
+| `background_node.py` | `BackgroundNode`：在自己的线程里接收数据的节点；里程计 / 激光 / TF 一个，图像与标记检测一个，不受技能执行与检测耗时的影响（[原因](../../docs/experiments/execution_issues/README.md)第 11 节） | 是 |
+| `base_hold.py` | `BaseHold`：定点保持，每收到一帧里程计（50 Hz）计算一次指令，并用真值记录保持期间的最大漂移；参数 `hold.mode` 选择控制律 `dob`（默认）/ `p` / `pi` / `pid` / `lqg`，里程计丢帧或较慢时按实际间隔推进观测器，`hold.feedforward_topic` 接收预计的切削力旋量作前馈（Gazebo 中的验证见[报告](../../docs/experiments/cutting_force/README.md)第 10 节） | 是 |
 | `arm_trajectory.py` | 整站机械臂连续轨迹的时间参数化：各直线段为静止到静止的 S 形（或梯形）速度曲线，切割段按进给、空行程按各轴限值，下刀后等待（[报告](../../docs/experiments/arm_trajectory/README.md)） | 否 |
 | `cutting_force.py` | 切割力模型：刀片受力、底盘力旋量、轮压与所需摩擦系数，以及由主轴功率、轮地摩擦与定点保持能力给出的进给上限 `feed_limit`（[报告](../../docs/experiments/cutting_force/README.md)） | 否 |
 | `cut_schedule.py` | 一个停靠站的切削状态时间表：由连续轨迹给出每个时刻的切深、进给与预计的底盘力旋量；下刀段在接触点的拆分 | 否 |
@@ -49,7 +50,7 @@
 | `odom_topic` | `/odom` | 局部闭环（精对位预测、横移外推、定点保持）使用的里程计。`sim_nav.launch.py` 在 `base_control:=ros2_control localization:=ekf` 时设为 `/wheel/odom`：`robot_localization` 的输出在 mm/s 级慢速运动下明显偏小，定点保持会被它带着漂移 |
 | `alignment.*` | `config/fine_alignment.yaml` | 精对位参数，见下节 |
 | `arm_motion.*` | `config/arm_motion.yaml` | 切割时的机械臂运动：`mode`（`continuous` 默认 / `point_to_point`）、进给与空行程限值、下刀后等待；每次执行 `CutStation` 时读取（[使用指南 7.4](../../docs/USER_GUIDE.md#74-机械臂运动方式)） |
-| `hold.*` | `mode: p` | 定点保持：控制律 `mode`、指令限幅 `max_lin` / `max_ang`、观测器带宽 `observer_bandwidth`、前馈 `feedforward_topic` / `feedforward_gain` |
+| `hold.*` | `mode: dob` | 定点保持（节点 `base_hold` 的参数，用 `/**` 或 `base_hold:` 段给出）：控制律 `mode`、指令限幅 `max_lin` / `max_ang`、观测器带宽 `observer_bandwidth`、前馈 `feedforward_topic` / `feedforward_gain` |
 
 连续轨迹执行期间，技能服务器按轨迹时间表发布 `cutting_force/engagement`（`std_msgs/Float64`，当前切深，供 Gazebo 切割力插件使用）与 `cutting_force/expected_wrench`（`geometry_msgs/WrenchStamped`，名义切削力折算到底盘的力旋量，可作定点保持的前馈）。带切割力的一组参数（进给由切割力模型限制、扰动观测器 + 前馈、进给缓慢建立、切完后先停再退刀）在 [`config/arm_motion_cutting.yaml`](config/arm_motion_cutting.yaml)，默认不启用。
 
@@ -68,9 +69,10 @@ ros2 launch scr_task task.launch.py alignment_params:=<yaml> odom_topic:=/wheel/
 | `detector` | `apriltag` | `apriltag` 或 `blob`（第一版色块检测器） |
 | `tag_family` / `tag_id` / `tag_size` | `tag36h11` / 0 / 0.10 m | 只有一个标记时（`tag_map` 为空串）使用；有地图时以地图的 `family`、`size`、`reference_id` 为准（`reference_id` 与 `tag_id` 不同时日志警告） |
 | `offset_normal` / `offset_lateral` / `offset_yaw_deg` | 0 | 示教零位偏置（测量模型内扣除） |
-| `tolerance_normal` / `tolerance_lateral` / `tolerance_yaw_deg` / `settle_cycles` | 2 mm / 2 mm / 0.3° / 10 | 收敛判据（另要求底盘静止、σ < 2 mm） |
+| `tolerance_normal` / `tolerance_lateral` / `tolerance_yaw_deg` / `settle_time` | 2 mm / 2 mm / 0.3° / 1.0 s | 收敛判据：误差在容差内、底盘静止、σ < 2 mm，并连续保持 `settle_time`（仿真时间，与控制周期无关） |
 | `k_lin` / `k_ang`、`decel_*`、`max_*`、`control_rate` | 2 /s、0.15 m/s² / 0.5 rad/s²、0.15 m/s / 0.3 rad/s、20 Hz | 平方根整形饱和律 |
 | `timeout` / `lost_timeout` / `sigma_hold` | 50 s / 10 s / 0.01 m | 超时、标记持续丢失、停车等待阈值 |
+| `stale_odom_stop` / `stale_wall_stop` / `stale_abort` / `max_travel_without_wall` | 0.3 s / 0.6 s / 2.0 s / 2.0 m | 测量过期：里程计滞后、激光中断，或到位处没有墙面更新时停车，持续 `stale_abort` 后中止；没有墙面更新（经过门洞）时只凭里程计横移的最大距离 |
 | `fold_residual` | `true` | 多站执行以 EKF 估计的标记位置为墙面原点；`false` 以停车位姿为原点（第一版语义，消融用） |
 | `tag_map` | `tag_map.yaml` | 标记地图；相对路径按本包 `config/` 解析，也可用绝对路径或 `~`；空串 = 只有 `tag_id` 一个标记 |
 | `strafe_tag_updates` | `true` | 站间横移与到站残差测量时，画面中的地图标记继续更新沿墙位置；`false` 时站间沿墙位置只由里程计外推 |

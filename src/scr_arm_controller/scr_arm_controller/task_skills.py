@@ -42,6 +42,7 @@ except ImportError:            # 纯算法测试环境
 
 from scr_arm_controller import cutting_force
 from scr_arm_controller.arm_trajectory import ARM_MOTION_PARAMS, limits_from_params
+from scr_arm_controller.background_node import BackgroundNode
 from scr_arm_controller.base_hold import BaseHold
 from scr_arm_controller.cartesian_cutting import CartesianCuttingController
 from scr_arm_controller.cut_schedule import CutSchedule, split_plunges, travel_ratio
@@ -67,7 +68,7 @@ ALIGNMENT_PARAMS = {
     'tolerance_normal': 0.002,         # 收敛容差（米）
     'tolerance_lateral': 0.002,
     'tolerance_yaw_deg': 0.3,
-    'settle_cycles': 10,               # 连续满足判据的周期数
+    'settle_time': 1.0,                # 连续满足判据的时间（秒，仿真时间）
     'control_rate': 20.0,              # Hz
     'k_lin': 2.0,                      # 1/s，线性区增益
     'k_ang': 2.0,
@@ -77,6 +78,13 @@ ALIGNMENT_PARAMS = {
     'max_ang': 0.3,                    # rad/s
     'timeout': 50.0,                   # 秒（仿真时间）
     'lost_timeout': 10.0,              # 标记丢失超过该时间判定失败（秒）
+    # 测量过期时停车等待，持续超过 stale_abort 时中止，见 stale_measurements()（否则闭环会在
+    # 过期的位姿上继续运动：一次记录中 1.1 s 的滞后使横移发散到 10 cm、20°）
+    'stale_odom_stop': 0.3,            # 秒，里程计滞后
+    'stale_wall_stop': 0.6,            # 秒，激光中断或墙面更新中断（激光 10 Hz，允许缺几帧）
+    'stale_abort': 2.0,                # 秒
+    # 米，前方没有墙面时只凭里程计行驶的最大距离：0.9 m 的门洞加上激光视场（0.7 m 处约 1 m）
+    'max_travel_without_wall': 2.0,
     'sigma_hold': 0.01,                # σ_u 超过该值（米）时停车等待标记
     'fold_residual': True,             # 多站：以估计的标记位置（而非停车位姿）为墙面坐标原点
     # 多站：站间横移与到站残差测量时，视野内的定位标记继续参与沿墙位置更新
@@ -187,8 +195,7 @@ class CuttingSkills(Node):
 
         # 机械臂控制器
         self.arm_controller = CartesianCuttingController()
-        # 机械臂客户端节点只在等待动作时被 spin，自己的时钟停在上次 spin 时；计时取本节点的时钟
-        self.arm_controller.time_source = self
+        self.arm_controller.should_abort = lambda: self.abort_requested()
 
         # 轨迹可视化器
         self.trajectory_visualizer = TrajectoryVisualizer()
@@ -217,6 +224,9 @@ class CuttingSkills(Node):
         # 扫描 / 切割期间底盘定点保持（机械臂反作用力会推动底盘）
         self.hold_base = True
         self.base_hold = BaseHold(entity=self.GAZEBO_ENTITY, odom_topic=self.odom_topic)
+        # 机械臂客户端节点只在等待动作时被 spin，自己的时钟停在上次 spin 时；顺序调用时本节点
+        # 在等待动作期间也不处理回调。计时取定点保持节点的时钟，它一直由后台线程更新
+        self.arm_controller.time_source = self.base_hold.node
         self.cut_reporter = CutStateReporter(self.base_hold)
 
         # 多站开槽规划执行（run_slot_plan）
@@ -236,24 +246,31 @@ class CuttingSkills(Node):
             self.declare_parameter('arm_motion.' + k, v)
         self.last_trajectory = None     # 最近一次连续轨迹（arm_trajectory.ArmTrajectory）
         a = self.align_cfg
+        # 传感器数据在独立线程的节点上接收，图像（含标记检测）另占一个（原因见 background_node）
+        self.sensors = BackgroundNode(node_name + '_sensors')
+        self.camera = BackgroundNode(node_name + '_camera', use_sim_time=False)
+        self.servo_fault = None         # 最近一次墙面闭环因测量过期而中止的原因
         self.estimate_tag_map, why = map_estimation_allowed(
             bool(a['estimate_tag_map']), bool(a['estimate_scale']),
             bool(a['tag_map_without_scale']))
         if why:
             self.get_logger().error(why)
         self.tag_map = self.load_tag_map()
-        self.servo = WallMarkerServo(self, detector=a['detector'], tag_family=self.tag_map.family,
-                                     tag_id=self.tag_map.reference_id, tag_size=self.tag_map.size)
+        self.servo = WallMarkerServo(self.sensors.node, detector=a['detector'],
+                                     tag_family=self.tag_map.family,
+                                     tag_id=self.tag_map.reference_id, tag_size=self.tag_map.size,
+                                     image_node=self.camera.node)
         self.servo.tag_ids = self.tag_map.ids
         prior_sigma = float(a['tag_map_prior_sigma'])
         self.estimator = WallStateEstimator(
-            self, self.servo, odom_topic=self.odom_topic, tag_map=self.tag_map,
+            self.sensors.node, self.servo, odom_topic=self.odom_topic, tag_map=self.tag_map,
             estimate_scale=bool(a['estimate_scale']), scale_init=float(a['scale_init']),
             scale_sigma=float(a['scale_sigma']),
             estimate_tag_map=self.estimate_tag_map,
             map_prior_sigma=prior_sigma if prior_sigma > 0.0 else None,
             map_prior_cov=self.tag_map_prior_cov, map_output=str(a['tag_map_output']),
             map_floor=float(a['tag_map_floor']))
+        self.estimator.time_sources = [self, self.sensors.node, self.base_hold.node]
         self.apply_alignment_config()
         self.align_trace = []           # 最近一次对位的逐周期记录（实验用）
         self.fold_alignment_residual = bool(a['fold_residual'])
@@ -323,6 +340,8 @@ class CuttingSkills(Node):
             self.estimator.flush_map()
         except Exception as e:  # noqa: BLE001  （关闭时写文件失败不应影响退出）
             self.get_logger().warn(f'地图估计写出失败：{e}')
+        self.camera.shutdown()
+        self.sensors.shutdown()
         return super().destroy_node()
 
     def odom_callback(self, msg):
@@ -393,12 +412,19 @@ class CuttingSkills(Node):
         cosy_cosp = 1 - 2 * (q.y * q.y + q.z * q.z)
         return math.atan2(siny_cosp, cosy_cosp)
 
+    POSITIONING_MODES = ('visual', 'visual_v1', 'odom')
+
     def precise_positioning_to_marker(self):
         """
         精确定位到黄色方块正前方
 
         使用self.distance_from_marker作为目标距离
         """
+        self.servo_fault = None
+        if self.positioning_mode not in self.POSITIONING_MODES:
+            self.get_logger().error(f'未知的对位模式 {self.positioning_mode!r}，可选 '
+                                    f'{" / ".join(self.POSITIONING_MODES)}')
+            return False
         self.get_logger().info('\n' + '='*60)
         self.get_logger().info('步骤2: 精确定位到黄色方块正前方')
         self.get_logger().info('='*60)
@@ -534,15 +560,22 @@ class CuttingSkills(Node):
         间隙到 min_clearance 时降为 0。若只在间隙已小于阈值时才截断，10 Hz 控制周期内
         机器人会以 0.1–0.2 m/s 冲过阈值 1–2 cm（实测）。
         与对位模式无关（odom / visual 都生效），只依赖激光拟合的墙面与当前机械臂位姿。
+        没有新鲜的墙面或查不到刀具位置时间隙未知，禁止前进（精对位与横移时机器人面向墙面）。
         """
         if not self.guard_enabled:
             return cmd
-        wall, _ = self.servo.wall_in_base()
-        if wall is None:
-            return cmd
-        try:
-            front = self.servo.tool_front_x()
-        except Exception:  # noqa: BLE001
+        wall, why = self.servo.wall_in_base()
+        front = None
+        if wall is not None:
+            try:
+                front = self.servo.tool_front_x()
+            except Exception as e:  # noqa: BLE001
+                why = f'TF 查询失败: {e}'
+        if front is None:
+            if cmd.linear.x > 0.0:
+                self.get_logger().warn(f'防碰撞守护：间隙未知（{why}），禁止前进',
+                                       throttle_duration_sec=2.0)
+                cmd.linear.x = 0.0
             return cmd
         nx, ny = wall['normal']
         # 刀具前端（base_link x 轴上）到墙面的垂直间隙
@@ -562,18 +595,26 @@ class CuttingSkills(Node):
         return cmd
 
     def move_arm_for_approach(self, joint1=0.0, duration=2.0):
-        """接近墙面前把机械臂移到安全位姿：滑台高度 joint1，伸缩轴完全缩回."""
+        """接近墙面前把机械臂移到安全位姿：滑台高度 joint1，伸缩轴完全缩回；返回是否到位."""
         self.get_logger().info(
             f'机械臂移至接近位姿 joint1={joint1:.2f} m, joint3={self.approach_joint3:+.3f} m（缩回）')
-        self.arm_controller.move_to_joints([joint1, 0.0, self.approach_joint3, 0.0],
-                                           duration=duration)
+        ok = self.arm_controller.move_to_joints([joint1, 0.0, self.approach_joint3, 0.0],
+                                                duration=duration)
         self.sleep_sim(0.5)
+        if not ok:
+            self.get_logger().error('机械臂没有到达接近位姿')
+        return ok
 
     def observe_before_strafe(self):
-        """站间横移使用标记更新时，先把机械臂移到观测位姿（见 observe_between_stations）."""
+        """
+        站间横移使用标记更新时，先把机械臂移到观测位姿（见 observe_between_stations）.
+
+        返回 False 表示机械臂没有缩回：此时横移可能带着伸出的刀具，调用方不应继续。
+        """
         a = self.align_cfg
         if self.estimator.use_tag and bool(a['observe_between_stations']):
-            self.move_arm_for_approach(joint1=self.observe_joint1, duration=1.5)
+            return self.move_arm_for_approach(joint1=self.observe_joint1, duration=1.5)
+        return True
 
     def make_align_controller(self, dt, max_lin=None):
         a = self.align_cfg
@@ -603,11 +644,14 @@ class CuttingSkills(Node):
         monitor.reset()
         t0 = self.get_clock().now().nanoseconds * 1e-9
         X, it, holding, t_prev = None, 0, False, None
+        first = len(self.align_trace)
+        stale_since, self.servo_fault = None, None
+        est.reset_lag_stats()
         while rclpy.ok() and not self.abort_requested():
             now = self.get_clock().now().nanoseconds * 1e-9
             # 加速度限幅按实际周期计（仿真加速时 Python 计算耗时按仿真时间放大，周期会变长）
-            if t_prev is not None:
-                ctrl.dt = min(max(now - t_prev, 0.5 * period), 4 * period)
+            dt = period if t_prev is None else now - t_prev
+            ctrl.dt = min(max(dt, 0.5 * period), 4 * period)
             t_prev = now
             if now - t0 > timeout:
                 log.error(f'对位超时（{timeout:.0f} s）')
@@ -620,16 +664,34 @@ class CuttingSkills(Node):
             ready = X is not None and (est.u_known or not require_tag)
             last_tag = est.last_tag_time if est.last_tag_time is not None else t0
             if require_tag and now - last_tag > float(a['lost_timeout']):
-                log.error(f'定位标记丢失超过 {a["lost_timeout"]:.0f} s：{info.get("tag")}')
+                log.error(f'定位标记丢失超过 {a["lost_timeout"]:.0f} s：{info.get("tag")}；'
+                          f'墙面：{info.get("wall")}')
                 break
             if require_tag and ready and sig[1] > float(a['sigma_hold']):
                 ready = False
                 if not holding:
                     log.warn(f'沿墙位置不确定度 σ_u = {sig[1] * 1000:.1f} mm，停车等待定位标记')
+            stale = self.stale_measurements(X, target)
+            if stale:
+                ready = False
+                if stale_since is None:
+                    stale_since = now
+                    log.warn(f'{stale}，停车等待')
+                elif now - stale_since > float(a['stale_abort']):
+                    self.servo_fault = stale
+                    log.error(f'{stale}，持续 {now - stale_since:.1f} s，中止')
+                    break
+            elif stale_since is not None:
+                log.info(f'测量恢复，中断 {now - stale_since:.2f} s')
+                stale_since = None
             holding = not ready
             if ready:
                 errs = ctrl.errors(X, target)
-                if monitor.update(errs, est.velocity(), sig):
+                # 墙面更新中断时（经过门洞）可以继续行驶，但不判定到位
+                seen = est.wall_age() <= float(a['stale_wall_stop'])
+                if not seen:
+                    monitor.reset()
+                if seen and monitor.update(errs, est.velocity(), sig, dt):
                     # 到位后立即转入定点保持：仿真中轮子摩擦为 0，零速度指令下底盘仍会缓慢
                     # 滑移（实测约 0.6 mm/s、0.08°/s），真机上由电机抱死 / 定点保持承担
                     self.align_gt = self.get_ground_truth_position()
@@ -643,6 +705,7 @@ class CuttingSkills(Node):
                              f'{errs[1] * 1000:+.2f} mm、朝向 {math.degrees(errs[2]):+.3f}°，'
                              f'σ = ({sig[0] * 1000:.2f} mm, {sig[1] * 1000:.2f} mm, '
                              f'{math.degrees(sig[2]):.3f}°)，用时 {now - t0:.1f} s')
+                    self.log_sensor_lag(t0, first)
                     est.flush_map()
                     return True, X
                 cmd.linear.x, cmd.linear.y, cmd.angular.z = ctrl.command(X, target)
@@ -663,8 +726,47 @@ class CuttingSkills(Node):
             it += 1
             self.sleep_sim(period)
         self.stop_robot()
+        self.log_sensor_lag(t0, first)
         est.flush_map()
         return False, X
+
+    def stale_measurements(self, X, target):
+        """
+        墙面闭环所用的测量是否过期 → 原因或 None.
+
+        里程计滞后、激光中断：停车。墙面朝向与估计持续不符：底盘有里程计没有反映的转动，停车。
+        其余没有墙面更新的情形（经过门洞、退进墙面的门扇、壁柱）：沿墙横移可以凭里程计继续，
+        不超过 max_travel_without_wall；到了目标的沿墙位置仍没有墙面更新则停车，不把外推的
+        位姿当作到位。
+        """
+        a, est = self.align_cfg, self.estimator
+        limit = float(a['stale_wall_stop'])
+        age = est.odom_age()
+        if age > float(a['stale_odom_stop']):
+            return '没有里程计' if math.isinf(age) else f'里程计滞后 {age * 1000:.0f} ms'
+        age = est.scan_age()
+        if age > limit:
+            return '没有激光数据' if math.isinf(age) else f'激光已 {age:.2f} s 没有数据'
+        if X is None:                       # 滤波器还没有初始化
+            return None
+        rotated = est.unseen_rotation()
+        if rotated is not None:
+            return f'墙面朝向与估计相差 {math.degrees(rotated):+.1f}°，底盘有里程计没有反映的转动'
+        age = est.wall_age()
+        if age > limit:
+            if est.odom_since_wall > float(a['max_travel_without_wall']):
+                return f'已行驶 {est.odom_since_wall:.2f} m 没有墙面更新'
+            if abs(X[1] - target[1]) < 0.02:
+                return f'到位处已 {age:.2f} s 没有墙面更新'
+        return None
+
+    def log_sensor_lag(self, t0, first):
+        """记录 t0 起一段闭环中里程计的滞后与墙面更新的次数（每段一行，实验脚本读取）."""
+        n, late, worst = self.estimator.lag_stats()
+        used = sum(bool(r[-1]) for r in self.align_trace[first:])
+        t = self.get_clock().now().nanoseconds * 1e-9 - t0
+        self.get_logger().info(f'里程计滞后：{n} 个周期，超过 100 ms 的 {late} 个，'
+                               f'最大 {worst * 1000:.0f} ms；墙面更新 {used} 次，历时 {t:.1f} s')
 
     def precise_positioning_fused(self, target_x, target_y, target_yaw):
         """
@@ -680,7 +782,8 @@ class CuttingSkills(Node):
             f'{a["tolerance_lateral"] * 1000:.1f} mm / 朝向 {a["tolerance_yaw_deg"]:.2f}°，'
             f'零位偏置 ({a["offset_normal"] * 1000:+.2f} mm, {a["offset_lateral"] * 1000:+.2f} mm,'
             f' {a["offset_yaw_deg"]:+.3f}°)')
-        self.move_arm_for_approach(joint1=self.observe_joint1)
+        if not self.move_arm_for_approach(joint1=self.observe_joint1):
+            return False
         self.servo.detector = a['detector']
         self.servo.detectors = {a['detector']}
         self.estimator.reset()
@@ -688,7 +791,7 @@ class CuttingSkills(Node):
         self.align_trace = []
         monitor = ConvergenceMonitor(
             tol_d=a['tolerance_normal'], tol_u=a['tolerance_lateral'],
-            tol_psi=math.radians(a['tolerance_yaw_deg']), n_required=int(a['settle_cycles']))
+            tol_psi=math.radians(a['tolerance_yaw_deg']), settle_time=float(a['settle_time']))
         ok, X = self.run_wall_servo((D, 0.0, 0.0), monitor)
         st = self.estimator.ekf.stats
         self.get_logger().info(f'测量更新：墙面 接受 {st["wall"][0]} / 拒收 {st["wall"][1]}，'
@@ -986,7 +1089,7 @@ class CuttingSkills(Node):
         tol_lat, tol_norm, tol_yaw = self.strafe_tol
         monitor = ConvergenceMonitor(tol_d=tol_norm, tol_u=tol_lat, tol_psi=tol_yaw,
                                      v_eps=0.005, w_eps=math.radians(0.5),
-                                     sigma_max=(None, None, None), n_required=5)
+                                     sigma_max=(None, None, None), settle_time=0.5)
         ok, _ = self.run_wall_servo((self.distance_from_marker, du_target, 0.0), monitor,
                                     max_lin=max_lin, timeout=timeout, require_tag=False,
                                     ready_cb=ready_cb)
@@ -997,15 +1100,27 @@ class CuttingSkills(Node):
         到站后的残余误差（只用机器人自身传感器，EKF 估计）→ (e_l, e_n, psi).
 
         e_l：沿墙（米，向右为正）；e_n：离墙（米，>0 表示离墙偏远）；psi：朝向（rad，逆时针为正）。
-        底盘处于定点保持中，继续做 n 个周期的预测 + 激光更新后读取估计。
+        底盘处于定点保持中，继续做 n 个周期的预测 + 激光更新后读取估计。没有墙面测量时返回
+        None：这时的估计只是外推，残差会被误认为 0。这组测量的平均值与估计不一致，说明到站
+        之后底盘有里程计没有反映的运动（打滑、被碰），离墙距离与朝向改用这组测量。
         """
-        X = None
+        est, X, fits = self.estimator, None, []
         for _ in range(n):
-            X, _ = self.estimator.step()
+            X, info = est.step()
+            if 'fit' in info:
+                fits.append(info['fit'])
             self.sleep_sim(0.1)
-        self.estimator.flush_map()       # 在线估计地图时，写出本站的更新（限频窗口内的不会自动写）
+        est.flush_map()                  # 在线估计地图时，写出本站的更新（限频窗口内的不会自动写）
         if X is None:
-            return 0.0, 0.0, 0.0
+            return None
+        moved = est.reconcile_wall(fits)
+        if moved is None and est.wall_age() > float(self.align_cfg['stale_wall_stop']):
+            return None
+        if moved is not None:
+            self.get_logger().warn(
+                f'激光与估计不一致（离墙 {moved[0] * 1000:+.1f} mm、朝向 '
+                f'{math.degrees(moved[1]):+.2f}°）：底盘有里程计没有反映的运动，按激光重新确定')
+            X = est.state()
         return (float(X[1] - du_target), float(X[0] - self.distance_from_marker), float(X[2]))
 
     def arm_motion_config(self):

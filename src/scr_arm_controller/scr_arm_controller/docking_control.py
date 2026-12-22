@@ -102,24 +102,29 @@ class WallAlignController:
 
 class ConvergenceMonitor:
     """
-    收敛判据：误差在容差内 且 底盘近似静止 且 估计足够确定，连续 n_required 个周期.
+    收敛判据：误差在容差内 且 底盘近似静止 且 估计足够确定，并持续一段时间.
 
     只看误差会在机器人仍以几 mm/s 滑行时就宣布到位（停车后再滑出容差）；
     要求实测速度接近 0 才能保证停下来的位置就是判定时的位置。σ 条件防止在标记长时间
     丢失、仅靠里程计外推时宣布到位。
+
+    给出 settle_time（秒）时按时间计：update() 传入距上一次采样的实际时长 dt，从第一次满足
+    条件的采样起累计达到 settle_time 才算收敛，结果与控制周期无关；否则按周期数计，连续
+    n_required 个周期。
     """
 
     def __init__(self, tol_d=0.002, tol_u=0.002, tol_psi=math.radians(0.3),
                  v_eps=0.003, w_eps=math.radians(0.3), sigma_max=(0.002, 0.002, None),
-                 n_required=10):
+                 n_required=10, settle_time=None):
         self.tol = (tol_d, tol_u, tol_psi)
         self.v_eps, self.w_eps = v_eps, w_eps
         self.sigma_max = sigma_max
         self.n_required = n_required
-        self.count = 0
+        self.settle_time = settle_time
+        self.reset()
 
     def reset(self):
-        self.count = 0
+        self.count, self.elapsed = 0, 0.0
 
     def within(self, errors, velocity=(0.0, 0.0, 0.0), sigma=None):
         ok = all(abs(e) < t for e, t in zip(errors, self.tol))
@@ -129,7 +134,14 @@ class ConvergenceMonitor:
             ok = ok and all(m is None or s < m for s, m in zip(sigma, self.sigma_max))
         return ok
 
-    def update(self, errors, velocity=(0.0, 0.0, 0.0), sigma=None):
-        """返回是否已连续 n_required 个周期满足条件."""
-        self.count = self.count + 1 if self.within(errors, velocity, sigma) else 0
-        return self.count >= self.n_required
+    def update(self, errors, velocity=(0.0, 0.0, 0.0), sigma=None, dt=0.0):
+        """返回是否已连续满足条件足够久；dt 为距上一次采样的时长（秒，按时间计时使用）."""
+        if not self.within(errors, velocity, sigma):
+            self.reset()
+            return False
+        if self.count:              # 第一次满足条件之前的一段不算
+            self.elapsed += dt
+        self.count += 1
+        if self.settle_time is None:
+            return self.count >= self.n_required
+        return self.elapsed >= self.settle_time - 1e-6

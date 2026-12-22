@@ -1,0 +1,63 @@
+"""定点保持节点：由里程计时间戳换算控制律推进的拍数."""
+import math
+
+import pytest
+
+rclpy = pytest.importorskip('rclpy')
+from nav_msgs.msg import Odometry  # noqa: E402
+
+from scr_arm_controller.base_hold import BaseHold  # noqa: E402
+
+
+@pytest.fixture
+def hold(ros_domain):
+    rclpy.init(domain_id=ros_domain)
+    h = BaseHold(mode='dob')
+    yield h
+    h.shutdown()
+    rclpy.shutdown()
+
+
+def odom(t, x=0.0, yaw=0.0):
+    m = Odometry()
+    m.header.stamp.sec, m.header.stamp.nanosec = int(t), int(round((t % 1.0) * 1e9))
+    m.pose.pose.position.x = x
+    m.pose.pose.orientation.z, m.pose.pose.orientation.w = math.sin(yaw / 2), math.cos(yaw / 2)
+    return m
+
+
+def steps_used(hold, stamps):
+    """依次送入各时间戳的里程计，返回控制律每次被调用时的拍数."""
+    calls, update = [], hold._law.update
+
+    def record(dev, ff_wrench=None, steps=1):
+        calls.append(steps)
+        return update(dev, ff_wrench, steps=steps)
+    hold._law.update = record
+    for t in stamps:
+        hold._on_odom(odom(t))
+    return calls
+
+
+def test_regular_and_lost_frames(hold):
+    hold._on_odom(odom(100.0))
+    hold.hold()
+    assert steps_used(hold, [100.02, 100.04, 100.06, 100.16, 100.18]) == [1, 1, 1, 5, 1]
+
+
+def test_frames_faster_than_the_design_rate_are_skipped(hold):
+    hold._on_odom(odom(100.0))
+    hold.hold()
+    stamps = [100.0 + 0.005 * k for k in range(1, 21)] + [100.1]        # 200 Hz，最后一帧重复
+    calls = steps_used(hold, stamps)
+    assert 5 <= len(calls) <= 7 and set(calls) == {1}
+
+
+def test_a_new_hold_does_not_count_the_time_before_it(hold):
+    hold._on_odom(odom(100.0))
+    hold.hold()
+    hold._on_odom(odom(100.02))
+    hold.release()
+    hold._on_odom(odom(130.0))
+    hold.hold()
+    assert steps_used(hold, [130.02, 130.04]) == [1, 1]

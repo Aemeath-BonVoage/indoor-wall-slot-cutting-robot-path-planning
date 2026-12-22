@@ -3,8 +3,9 @@
 //
 // 麦克纳姆轮底盘控制器（ros2_control 控制器插件）.
 //
-// Humble 的 ros2_controllers 中没有麦克纳姆轮控制器（mecanum_drive_controller 从 Jazzy
-// 开始提供），这里按 diff_drive_controller 的结构实现：
+// 按 diff_drive_controller 的结构实现。上游的 mecanum_drive_controller 在 Humble 上也有发布，
+// 这里保留自己的实现：里程计 twist 取两次发布之间的平均值（average_twist，与位姿积分一致），
+// 并与仿真硬件接口共用一份运动学代码：
 //   - 订阅 cmd_vel（base_link 系 vx, vy, wz），逆运动学 → 四个轮的 velocity 命令接口；
 //     超过 cmd_vel_timeout 没有新指令则停车；
 //   - 读四个轮的 velocity 状态接口，正运动学 → 积分得到轮式里程计，发布 nav_msgs/Odometry，
@@ -13,6 +14,7 @@
 #ifndef SCR_BASE_CONTROL__MECANUM_DRIVE_CONTROLLER_HPP_
 #define SCR_BASE_CONTROL__MECANUM_DRIVE_CONTROLLER_HPP_
 
+#include <atomic>
 #include <memory>
 #include <string>
 #include <vector>
@@ -20,6 +22,7 @@
 #include "controller_interface/controller_interface.hpp"
 #include "geometry_msgs/msg/twist.hpp"
 #include "nav_msgs/msg/odometry.hpp"
+#include "rcl_interfaces/msg/set_parameters_result.hpp"
 #include "realtime_tools/realtime_buffer.hpp"
 #include "realtime_tools/realtime_publisher.hpp"
 #include "scr_base_control/mecanum_kinematics.hpp"
@@ -54,7 +57,8 @@ private:
   MecanumKinematics kin_;
   Odometry2D odom_;
   TwistAverager twist_avg_;
-  bool average_twist_{true};
+  std::atomic<bool> average_twist_{true};
+  rclcpp_lifecycle::LifecycleNode::OnSetParametersCallbackHandle::SharedPtr param_cb_;
   double cmd_timeout_{0.5};
   double publish_period_{0.02};
   rclcpp::Time last_publish_{0, 0, RCL_ROS_TIME};

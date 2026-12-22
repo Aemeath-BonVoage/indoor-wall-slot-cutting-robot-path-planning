@@ -87,6 +87,24 @@ CallbackReturn MecanumDriveController::on_configure(const rclcpp_lifecycle::Stat
     return CallbackReturn::ERROR;
   }
 
+  // 可在运行中切换；在参数回调里更新原子量，实时的 update() 中不访问参数接口（会加锁、分配内存）
+  average_twist_ = node->get_parameter("average_twist").as_bool();
+  param_cb_ = node->add_on_set_parameters_callback(
+    [this](const std::vector<rclcpp::Parameter> & params) {
+      rcl_interfaces::msg::SetParametersResult r;
+      r.successful = true;
+      for (const auto & p : params) {
+        if (p.get_name() != "average_twist") {continue;}
+        if (p.get_type() != rclcpp::ParameterType::PARAMETER_BOOL) {
+          r.successful = false;
+          r.reason = "average_twist must be a bool";
+          return r;
+        }
+        average_twist_ = p.as_bool();
+      }
+      return r;
+    });
+
   cmd_.writeFromNonRT(std::make_shared<StampedCmd>());
   cmd_sub_ = node->create_subscription<geometry_msgs::msg::Twist>(
     node->get_parameter("cmd_vel_topic").as_string(), rclcpp::SystemDefaultsQoS(),
@@ -177,13 +195,12 @@ controller_interface::return_type MecanumDriveController::update(
   last_publish_ = time;
   // twist：两次发布之间的平均速度（average_twist = false 时为发布这一拍的瞬时速度；
   // 运行中可用 ros2 param set 切换，供对照实验使用）
-  average_twist_ = get_node()->get_parameter("average_twist").as_bool();
   const double qz = std::sin(odom_.yaw / 2.0);
   const double qw = std::cos(odom_.yaw / 2.0);
   if (odom_pub_->trylock()) {
     // 没拿到发布锁时不取平均，下一次发布覆盖两段时间
     const Twist2D v_avg = twist_avg_.take();
-    const Twist2D & v_pub = average_twist_ ? v_avg : v;
+    const Twist2D & v_pub = average_twist_.load(std::memory_order_relaxed) ? v_avg : v;
     auto & m = odom_pub_->msg_;
     m.header.stamp = time;
     m.pose.pose.position.x = odom_.x;

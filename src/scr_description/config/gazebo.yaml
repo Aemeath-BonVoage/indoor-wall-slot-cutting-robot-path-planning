@@ -1,0 +1,6 @@
+# gzserver 进程中 gazebo 节点的参数（gazebo.launch.py 的 gazebo_params）
+gazebo:
+  ros__parameters:
+    # /clock 的发布频率（Hz）。gazebo_ros 的默认值是 10：所有按仿真时间等待或计时的循环都被
+    # 量化到 0.1 s（标称 20 Hz 的精对位闭环实际为 10 Hz，EKF 输出 10 Hz，动作确认的短时限误判）
+    publish_rate: 100.0

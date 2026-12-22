@@ -38,6 +38,47 @@ def test_fit_wall_rejects_outliers():
     assert w['distance'] == pytest.approx(0.8, abs=0.01)
 
 
+@pytest.mark.parametrize('edge_deg', [-20.0, 5.0, 27.0])
+def test_fit_wall_next_to_an_opening(edge_deg):
+    """方位角 edge_deg 以左（逆时针侧）是洞口，洞口后方 2.5 m 处另有一面墙."""
+    near, amin, inc = synth_scan(0.7, math.radians(3.0), noise=0.01)
+    far, _, _ = synth_scan(3.2, math.radians(3.0), noise=0.01)
+    edge = int(round((math.radians(edge_deg) - amin) / inc))
+    w = vs.fit_wall(list(near[:edge]) + list(far[edge:]), amin, inc)
+    expected = 0.7 if edge_deg > 0 else 3.2             # 占视场较大的一面
+    assert w['distance'] == pytest.approx(expected, abs=0.02)
+    assert w['yaw_error'] == pytest.approx(math.radians(3.0), abs=math.radians(1.0))
+    assert w['rms'] < 0.02
+
+
+def test_fit_wall_next_to_a_recessed_door():
+    """门扇退进墙面 5 cm，占视场约四分之一：多数帧仍按墙面拟合."""
+    d, yaw = [], []
+    for seed in range(21):
+        rng = np.random.default_rng(seed)
+        a = -math.pi + 2 * math.pi / 360 * np.arange(360)
+        depth = np.where(0.7 * np.tan(a) > 0.25, 0.75, 0.7)
+        r = np.where(np.cos(a) > 0.05, depth / np.maximum(np.cos(a), 0.05), 10.0)
+        w = vs.fit_wall(r + rng.normal(0.0, 0.01, 360), -math.pi, 2 * math.pi / 360)
+        d.append(w['distance'])
+        yaw.append(w['yaw_error'])
+    assert abs(np.median(d) - 0.7) < 0.003 and abs(np.median(yaw)) < math.radians(0.5)
+
+
+@pytest.mark.parametrize('noise', [0.003, 0.01, 0.02])
+def test_fit_wall_residual_correlation_tells_one_plane_from_two(noise):
+    """相邻光束残差的相关系数：单一平面约为 0，台阶高于噪声 2 倍时明显大于 0，与噪声大小无关."""
+    rng, a = np.random.default_rng(5), -math.pi + 2 * math.pi / 360 * np.arange(360)
+    front = np.where(np.abs(a) < math.radians(40), 0.7 / np.cos(a), 5.0)
+    step = np.where((a > math.radians(12)) & (a < math.radians(40)), 2.5 * noise / np.cos(a), 0.0)
+
+    def corr(ranges):
+        return np.mean([vs.fit_wall(ranges + rng.normal(0.0, noise, 360), -math.pi,
+                                    2 * math.pi / 360)['corr'] for _ in range(10)])
+    assert abs(corr(front)) < 0.12
+    assert corr(front + step) > 0.2
+
+
 def test_fit_wall_none_when_no_wall():
     w = vs.fit_wall([float('inf')] * 360, -math.pi, 2 * math.pi / 360)
     assert w is None

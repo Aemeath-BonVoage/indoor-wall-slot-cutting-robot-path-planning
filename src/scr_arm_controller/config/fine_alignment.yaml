@@ -14,11 +14,12 @@
       offset_normal: 0.0          # 米
       offset_lateral: 0.0         # 米，面向墙面向右为正
       offset_yaw_deg: 0.0         # 度，逆时针为正
-      # 收敛判据：误差在容差内、底盘静止（< 3 mm/s、< 0.3°/s）、σ < 2 mm，连续 settle_cycles 周期
+      # 收敛判据：误差在容差内、底盘静止（< 3 mm/s、< 0.3°/s）、σ < 2 mm，
+      # 并连续保持 settle_time 秒（仿真时间，与控制周期无关）
       tolerance_normal: 0.002
       tolerance_lateral: 0.002
       tolerance_yaw_deg: 0.3
-      settle_cycles: 10
+      settle_time: 1.0
       # 控制律（平方根整形饱和比例律，见 docking_control.py）
       control_rate: 20.0          # Hz
       k_lin: 2.0                  # 1/s
@@ -30,6 +31,11 @@
       timeout: 50.0               # s（仿真时间）
       lost_timeout: 10.0          # s，标记持续丢失则判定失败
       sigma_hold: 0.01            # m，σ_u 超过该值时停车等待标记
+      # 测量过期时停车等待，持续超过 stale_abort 则中止，由行为树重新对位
+      stale_odom_stop: 0.3        # s，里程计滞后
+      stale_wall_stop: 0.6        # s，激光中断或墙面更新中断
+      stale_abort: 2.0            # s
+      max_travel_without_wall: 2.0  # m，没有墙面更新（经过门洞）时只凭里程计横移的最大距离
       # 多站执行：true = 以 EKF 估计的标记位置为墙面坐标原点（停车残差计入）；
       # false = 以精对位停车位姿为原点（第一版语义）
       fold_residual: true

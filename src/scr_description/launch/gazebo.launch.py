@@ -20,7 +20,8 @@
 切割力（cutting_force，默认 false）：为 true 时在模型中加入 libscr_cutting_force.so，按切割力
 模型在刀具上施加力旋量（见 src/scr_cutting_force.cpp）；cutting_force_params 以
 "键=值;键=值" 的形式给出插件参数（例如 "specific_energy=1.5e9;apply_to=base"）。
-base_max_accel / base_max_ang_accel 非空时改写 ros2_control 底盘（force）的驱动力 / 力矩上限。
+base_max_accel / base_max_ang_accel 非空时改写 ros2_control 底盘（force）的驱动力 / 力矩上限；
+base_params 以同样的形式改写底盘硬件接口的任意参数（例如 "velocity_source=link"）。
 """
 import math
 import os
@@ -30,7 +31,8 @@ import tempfile
 import launch
 import launch_ros
 from ament_index_python.packages import get_package_prefix, get_package_share_directory
-from launch.actions import DeclareLaunchArgument, ExecuteProcess, OpaqueFunction, TimerAction
+from launch.actions import (DeclareLaunchArgument, ExecuteProcess, LogInfo, OpaqueFunction,
+                            TimerAction)
 from launch.conditions import IfCondition
 from launch.substitutions import LaunchConfiguration, PythonExpression
 
@@ -85,11 +87,35 @@ def configure_base(urdf, plant, odom_error, seed):
     return urdf
 
 
-def set_base_limits(urdf, max_accel, max_ang_accel):
-    """ros2_control 底盘（force）的驱动力 / 力矩上限：M·max_accel、I_z·max_ang_accel."""
-    extra = ''.join(f'\n      <param name="{k}">{float(v)}</param>'
-                    for k, v in (('max_accel', max_accel), ('max_ang_accel', max_ang_accel))
-                    if v != '')
+def key_values(text, what):
+    """把 "键=值;键=值" 拆成 [(键, 值)]；值中可含空格与逗号."""
+    out = []
+    for item in filter(None, (p.strip() for p in text.split(';'))):
+        key, sep, value = item.partition('=')
+        if not sep or not re.fullmatch(r'[a-z_]+', key.strip()):
+            raise RuntimeError(f'无效的{what}参数：{item}')
+        out.append((key.strip(), value.strip()))
+    return out
+
+
+def set_base_params(urdf, plant, max_accel='', max_ang_accel='', friction_mu='', extra=''):
+    """
+    改写 ros2_control 底盘的硬件参数；空字符串 = 用插件默认值.
+
+    max_accel / max_ang_accel：force 的驱动力 / 力矩上限 M·max_accel、I_z·max_ang_accel。
+    friction_mu：轮地摩擦系数。force 改用一个共同的上限 |F| + |M_z| / l ≤ μ·M·g，前两项不起
+    作用；wheels 中为各轮接触的摩擦系数。extra：其余参数，"键=值;键=值"。
+    """
+    mu = 'friction_mu' if plant == 'wheels' else 'drive_mu'
+    values = dict((k, float(v)) for k, v in (('max_accel', max_accel),
+                                             ('max_ang_accel', max_ang_accel),
+                                             (mu, friction_mu)) if v != '')
+    for k, v in key_values(extra, '底盘硬件'):
+        if re.search(rf'<param name="{k}">', urdf):
+            urdf = set_hw_param(urdf, k, v)
+        else:
+            values[k] = v
+    extra = ''.join(f'\n      <param name="{k}">{v}</param>' for k, v in values.items())
     if not extra:
         return urdf
     out, n = re.subn(r'(<param name="plant">[^<]*</param>)', r'\g<1>' + extra, urdf)
@@ -100,12 +126,8 @@ def set_base_limits(urdf, max_accel, max_ang_accel):
 
 def add_cutting_force(urdf, params):
     """在模型末尾加入切割力插件；params 为 "键=值;键=值"（值中可含空格，如向量）."""
-    elems = ['<enabled>true</enabled>']
-    for item in filter(None, (p.strip() for p in params.split(';'))):
-        key, sep, value = item.partition('=')
-        if not sep or not re.fullmatch(r'[a-z_]+', key.strip()):
-            raise RuntimeError(f'无效的切割力插件参数：{item}')
-        elems.append(f'<{key.strip()}>{value.strip()}</{key.strip()}>')
+    elems = ['<enabled>true</enabled>'] + [
+        f'<{k}>{v}</{k}>' for k, v in key_values(params, '切割力插件')]
     block = ('  <gazebo>\n    <plugin name="scr_cutting_force" '
              'filename="libscr_cutting_force.so">\n      ' + '\n      '.join(elems) +
              '\n    </plugin>\n  </gazebo>\n')
@@ -130,10 +152,17 @@ def launch_robot(context, robot_description):
     urdf = select_base_control(robot_description, base)
     if base == 'ros2_control':
         urdf = configure_base(urdf, plant, odom_error, int(arg('odom_seed')))
-        urdf = set_base_limits(urdf, arg('base_max_accel'), arg('base_max_ang_accel'))
+        urdf = set_base_params(urdf, plant, arg('base_max_accel'), arg('base_max_ang_accel'),
+                               arg('base_friction_mu'), arg('base_params'))
     if arg('cutting_force').lower() in ('1', 'true', 'yes'):
         urdf = add_cutting_force(urdf, arg('cutting_force_params'))
-    actions = [launch_ros.actions.Node(
+    actions = []
+    if not os.environ.get('DISPLAY'):
+        actions.append(LogInfo(msg=(
+            '[scr_description] DISPLAY is not set: Gazebo Classic cannot render, the camera will '
+            'publish no images and fine alignment will not see the marker. On a machine without '
+            'a screen run the launch command under "xvfb-run -a".')))
+    actions += [launch_ros.actions.Node(
         package='robot_state_publisher', executable='robot_state_publisher',
         parameters=[{'robot_description': urdf}])]
 
@@ -220,6 +249,9 @@ def generate_launch_description():
                               description='Seed of the encoder slip process'),
         DeclareLaunchArgument('localization', default_value='ekf',
                               description='ekf (wheel odometry + IMU) | wheel'),
+        DeclareLaunchArgument('gazebo_params', default_value=os.path.join(
+                                  share, 'config', 'gazebo.yaml'),
+                              description='Parameter file of the gazebo node (/clock rate)'),
         DeclareLaunchArgument('cutting_force', default_value='false',
                               description='Load the cutting-force plugin (scr_cutting_force)'),
         DeclareLaunchArgument('cutting_force_params', default_value='',
@@ -230,11 +262,21 @@ def generate_launch_description():
         DeclareLaunchArgument('base_max_ang_accel', default_value='',
                               description='Drive torque limit of the force plant as an angular '
                                           'acceleration (rad/s^2); empty = plugin default 10'),
+        DeclareLaunchArgument('base_friction_mu', default_value='',
+                              description='Wheel-floor friction coefficient. Force plant: one '
+                                          'limit for drive force and torque, |F| + |Mz|/l <= '
+                                          'mu*M*g, replaces the two limits above; wheel plant: '
+                                          'friction of each wheel contact'),
+        DeclareLaunchArgument('base_params', default_value='',
+                              description='Other base hardware parameters as '
+                                          '"key=value;key=value"'),
     ]
 
     gzserver = ExecuteProcess(
         cmd=['gzserver', '--verbose', '-s', 'libgazebo_ros_init.so',
-             '-s', 'libgazebo_ros_factory.so', LaunchConfiguration('world')],
+             '-s', 'libgazebo_ros_factory.so', LaunchConfiguration('world'),
+             # 用参数文件而不是 -p：gzserver 会把 -p 当成自己的回放选项（--play）
+             '--ros-args', '--params-file', LaunchConfiguration('gazebo_params')],
         output='screen')
     gzclient = ExecuteProcess(cmd=['gzclient', '--verbose'], output='screen',
                               condition=IfCondition(LaunchConfiguration('gui')))

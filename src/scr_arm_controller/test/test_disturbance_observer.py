@@ -1,4 +1,4 @@
-"""定点保持控制律单元测试：模型离散化、观测器极点、稳态与抗饱和、前馈、卡尔曼形式."""
+"""定点保持控制律单元测试：离散化、观测器极点、稳态与抗饱和、前馈、卡尔曼形式、丢帧."""
 import math
 
 import numpy as np
@@ -207,31 +207,171 @@ def test_planar_hold_modes_and_errors():
         do.DisturbanceObserver(do.AxisModel(K, T))
 
 
-def test_period_guard_accepts_the_design_rate_with_jitter():
-    guard = do.PeriodGuard(0.02)
-    t = 0.0
+def _hold(mode, seen, wrench=lambda k: (0.0, 0.0, 0.0), n=900, one_period_per_frame=False):
+    """
+    三轴底盘（一阶速度环、一拍延迟）的定点保持，只有 seen(k) 为真的拍收到里程计.
+
+    返回各拍的 (e_x, e_y, e_ψ)；one_period_per_frame：不论间隔多长都按一拍计算。
+    """
+    hold = do.PlanarHold(mode, dt=T, limits=(0.25, 0.25, 4.0))
+    m = do.AxisModel(K, T)
+    x, cmd, sent, last, trace = np.zeros((3, 2)), np.zeros(3), np.zeros(3), None, []
+    for k in range(n):
+        if seen(k):
+            steps = 1 if last is None or one_period_per_frame else k - last
+            sent, last = np.array(hold.update(tuple(x[:, 0]), steps=steps)), k
+        d = np.array(wrench(k)) / (np.array(hold.inertia) * K)
+        for i in range(3):
+            x[i] = m.A @ x[i] + m.B * (cmd[i] + d[i])
+        cmd = sent
+        trace.append(x[:, 0].copy())
+    return np.array(trace)
+
+
+@pytest.mark.parametrize('mode, every', [
+    (m, n) for m in ('pi', 'pid', 'dob', 'lqg') for n in ((2, 5) if m == 'pid' else (2, 5, 10))])
+def test_hold_on_slow_odometry_removes_a_constant_disturbance(mode, every):
+    dev = _hold(mode, lambda k: k % every == 0, lambda k: (10.0, -10.0, 2.0))
+    proportional = _hold('p', lambda k: True, lambda k: (10.0, -10.0, 2.0))[-1]
+    assert np.abs(proportional[2]) > math.radians(0.9)       # 只用比例项时的稳态偏差
+    assert np.max(np.abs(dev[-100:, :2])) < 1e-5
+    assert np.max(np.abs(dev[-100:, 2])) < 1e-4
+    assert np.max(np.abs(dev[:, 2])) < math.radians(4.0)
+
+
+def test_one_period_per_frame_oscillates_on_slow_odometry():
+    slow = dict(seen=lambda k: k % 5 == 0, wrench=lambda k: (0.0, 0.0, 2.0 * (k < 300)))
+    wrong, right = _hold('dob', one_period_per_frame=True, **slow), _hold('dob', **slow)
+    assert np.max(np.abs(wrong[-100:, 2])) > math.radians(2.0)
+    assert np.max(np.abs(right[-100:, 2])) < math.radians(0.01)
+
+
+@pytest.mark.parametrize('dropped', [0.3, 0.5, 0.8])
+def test_lost_frames_leave_no_offset_after_the_load_changes(dropped):
+    rng = np.random.default_rng(4)
+    keep = rng.random(900) >= dropped
+
+    def wrench(k):                       # 外力在 4 s 与 8 s 变号，10 s 后消失
+        return (0.0, 0.0, 0.0) if k >= 500 else tuple(
+            f * (-1.0 if 200 <= k < 400 else 1.0) for f in (-5.0, 8.0, 1.5))
+    dev = _hold('dob', lambda k: bool(keep[k]), wrench)
+    full = _hold('dob', lambda k: True, wrench)
+    assert np.max(np.abs(dev[-100:])) < 1e-5
+    assert np.max(np.abs(dev[:, 2])) < 5.0 * np.max(np.abs(full[:, 2]))
+
+
+def test_gap_longer_than_the_limit_keeps_the_disturbance_estimate():
+    gap = range(300, 300 + 2 * do.MAX_STEPS)
+    dev = _hold('dob', lambda k: k not in gap, lambda k: (10.0, -10.0, 2.0))
+    assert np.max(np.abs(dev[290:, 2])) < math.radians(0.01)
+    assert np.max(np.abs(dev[290:, :2])) < 1e-5
+
+
+@pytest.mark.parametrize('friction', [None, 60.0])
+@pytest.mark.parametrize('ff', [(0.0, 0.0, 0.0), (6.0, -4.0, 1.0)])
+def test_observer_reproduces_the_plant_over_irregular_intervals(friction, ff):
+    """模型准确、外力恰好等于前馈时，不论间隔多长、指令是否被摩擦限幅，预测都等于下一次测量."""
+    hold = do.PlanarHold('dob', dt=T, limits=(0.25, 0.25, 4.0), friction_force=friction)
+    m, x, d = do.AxisModel(K, T), np.zeros((3, 2)), np.array(hold.feedforward(ff))
+    x[:, 0] = (0.02, -0.01, 0.1)
+    old = new = -d                       # 指令晚一拍生效：间隔内第一拍仍是上一条指令
+    last = 1
+    for n in (1, 3, 1, 7, 1, 2, 10, 1, 5):
+        u = np.array(hold.update(tuple(x[:, 0]), ff, steps=last))
+        for i, ax in enumerate(hold.axes):
+            assert ax.obs.x == pytest.approx([x[i, 0], x[i, 1], 0.0], abs=1e-9)
+        old, new, last = new, u, n
+        for j in range(n):
+            for i in range(3):
+                x[i] = m.A @ x[i] + m.B * ((old if j == 0 else new)[i] + d[i])
+
+
+@pytest.mark.parametrize('delay', [1, 2])
+def test_state_after_a_gap_longer_than_the_limit(delay):
+    """扰动估计不变，速度取最后一条指令下的稳态值，更早的指令不再使用."""
+    m = do.AxisModel(K, T)
+    ax = do.AxisDOB(m, 5.0, gain=do.bandwidth_gain(m, 40.0), delay_steps=delay)
+    for y in (0.010, 0.012, 0.013, 0.013):
+        ax.update(y)
+    d, last = ax.disturbance, ax.buf[-1]
+    assert abs(d) > 1e-3
+    u = ax.update(0.02, steps=do.MAX_STEPS + 1)
+    assert list(ax.obs.x) == pytest.approx([0.02, last + d, d])
+    assert ax.buf == pytest.approx([last] * delay + [u])
+
+
+@pytest.mark.parametrize('steps', [1, 5])
+def test_pid_derivative_uses_the_elapsed_time(steps):
+    ax = do.AxisPID(5.0, 0.0, 1.0, T)
     for k in range(200):
-        t += 0.02 + (0.004 if k % 7 == 0 else -0.001)
-        assert guard.update(t)
-    # 个别丢帧（间隔翻倍）不触发切换
-    for _ in range(3):
-        t += 0.02
-        guard.update(t)
-    t += 0.04
-    assert guard.update(t)
+        ax.update(0.03 * k * steps * T, steps=steps)
+    assert ax.v == pytest.approx(0.03, rel=1e-3)
+    ax.update(0.5, steps=do.MAX_STEPS + 1)      # 空档太长：两次测量之差不再当作速度
+    assert ax.v == 0.0
 
 
-def test_period_guard_rejects_a_slow_stream_and_recovers():
-    guard = do.PeriodGuard(0.02)
-    t = 0.0
-    oks = []
-    for _ in range(12):
-        t += 0.1
-        oks.append(guard.update(t))
-    assert oks[:3] == [True, True, True]      # 间隔不足 3 个时按可用处理
-    assert not any(oks[3:])
-    assert abs(guard.median - 0.1) < 1e-9
-    for _ in range(12):
-        t += 0.02
-        guard.update(t)
-    assert guard.ok
+@pytest.mark.parametrize('mode', do.MODES)
+def test_friction_limit_applies_in_every_mode(mode):
+    limit = 0.3 * 30.5 * 9.81
+    hold = do.PlanarHold(mode, dt=T, limits=(0.25, 0.25, 4.0), friction_force=limit)
+    assert hold.drive_demand(hold.update((0.02, -0.01, 0.4))) == pytest.approx(limit)
+
+
+def test_gain_is_retuned_for_the_interval():
+    m, ax = do.AxisModel(K, T), do.PlanarHold('dob', dt=T).axes[0]
+    for n in (1, 2, 5, 10):
+        eig = np.linalg.eigvals((np.eye(3) - np.outer(ax.obs.gain(n), m.C))
+                                @ np.linalg.matrix_power(m.Aa, n))
+        assert np.poly(eig) == pytest.approx(np.poly([math.exp(-40.0 * n * T)] * 3), abs=1e-4)
+
+
+def test_shared_friction_limit_scales_all_axes_and_the_observer_input():
+    limit = 0.3 * 30.5 * 9.81
+    hold = do.PlanarHold('dob', dt=T, limits=(0.25, 0.25, 4.0), friction_force=limit)
+    free = do.PlanarHold('dob', dt=T, limits=(0.25, 0.25, 4.0))
+    dev = (0.02, -0.01, 0.4)
+    u, u0 = hold.update(dev), free.update(dev)
+    assert free.drive_demand(u0) > limit
+    assert hold.drive_demand(u) == pytest.approx(limit)
+    ratio = [a / b for a, b in zip(u, u0)]
+    assert ratio == pytest.approx([ratio[0]] * 3)          # 方向不变，只按比例缩小
+    assert [ax.buf[-1] for ax in hold.axes] == pytest.approx(list(u))
+    small = (0.001, 0.0, 0.01)
+    hold.reset()
+    free.reset()
+    assert hold.update(small) == pytest.approx(free.update(small))
+
+
+def test_friction_limited_hold_recovers_from_a_large_moment():
+    """力矩在摩擦限制之内时稳态无偏差；指令受限期间观测器用实际指令推进，不积分饱和."""
+    limit = 0.3 * 30.5 * 9.81
+    hold = do.PlanarHold('dob', dt=T, limits=(0.25, 0.25, 4.0), friction_force=limit)
+    m, d, x, u_prev = do.AxisModel(20.0, T), 20.0 / (0.92 * 20.0), np.zeros(2), 0.0
+    a = math.exp(-m.k_in * T)
+    for _ in range(800):
+        u = hold.update((0.0, 0.0, float(x[0])))[2]
+        v_in = u_prev + d
+        x = np.array([x[0] + v_in * T + (x[1] - v_in) * (1 - a) / m.k_in,
+                      v_in + (x[1] - v_in) * a])
+        u_prev = u
+    assert abs(x[0]) < math.radians(0.02)
+
+
+@pytest.mark.parametrize('mode', ['pi', 'pid', 'dob'])
+def test_overload_beyond_the_friction_limit_does_not_wind_up(mode):
+    """外力矩短时超过摩擦上限：过载结束后底盘回到保持点，不被积分项推到另一侧很远."""
+    limit, lever, h = 0.3 * 30.5 * 9.81, 0.386, 1e-3
+    hold = do.PlanarHold(mode, dt=T, limits=(0.25, 0.25, 4.0), friction_force=limit, lever=lever)
+    inertia, yaw, rate, u, sent, trace = 0.92, 0.0, 0.0, 0.0, 0.0, []
+    for k in range(5000):
+        if k % 20 == 0:                                 # 50 Hz，指令延迟一拍生效
+            u, sent = sent, hold.update((0.0, 0.0, yaw))[2]
+        drive = do.clamp(inertia * K * (u - rate), limit * lever)
+        load = 0.0 if k < 200 else (45.0 if 1500 <= k < 1800 else 15.0)
+        rate += h * (drive + load) / inertia
+        yaw += h * rate
+        trace.append(yaw)
+    peak, after = max(trace[1500:2500]), min(trace[1800:])
+    assert peak > math.radians(5.0)                     # 过载确实超出了摩擦上限
+    assert after > -0.25 * peak
+    assert abs(trace[-1]) < math.radians(0.2)

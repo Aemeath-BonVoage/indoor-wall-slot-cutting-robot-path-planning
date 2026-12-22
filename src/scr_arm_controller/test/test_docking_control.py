@@ -101,3 +101,18 @@ def test_convergence_monitor_requires_rest_and_persistence():
     assert not m.update((0.003, 0.0, 0.0))                       # 超出容差
     sig = (0.003, 0.001, 0.001)                                  # 估计不确定
     assert not any(m.update(small, sigma=sig) for _ in range(5))
+
+
+@pytest.mark.parametrize('dt', [0.02, 0.05, 0.1])
+def test_convergence_monitor_settle_time_does_not_depend_on_the_period(dt):
+    m = ConvergenceMonitor(settle_time=1.0)
+    ok = (0.001, -0.001, math.radians(0.1))
+    for _ in range(7):
+        assert not m.update(ok, dt=dt)
+    assert not m.update((0.003, 0.0, 0.0), dt=dt)                 # 超出容差：重新计时
+    assert not m.update(ok, dt=5.0)                               # 卡住的一个周期不算在内
+    n = 1
+    while not m.update(ok, dt=dt):
+        n += 1
+        assert n < 100
+    assert n * dt == pytest.approx(1.0, abs=1e-3)

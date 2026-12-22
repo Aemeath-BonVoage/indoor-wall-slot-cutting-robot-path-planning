@@ -1,0 +1,89 @@
+# 换墙面验证：left（扫掠方向向左，且最左一站在参考标记左侧 1 m 以外（只有左侧没有标记可看））
+# 由 select_walls.py 生成，种子 50147
+wall:
+  frame_id: map
+  left_end:
+  - 9.925
+  - -3.925
+  right_end:
+  - 5.075
+  - -3.925
+  height: 2.8
+  load_bearing: false
+obstacles:
+- kind: box
+  label: 配电箱
+  u: 2.92
+  v: 1.75
+  w: 0.35
+  h: 0.3
+- kind: box
+  label: 接线盒
+  u: 0.87
+  v: 2.36
+  w: 0.09
+  h: 0.09
+- kind: weak_line
+  label: 弱电线槽
+  u: 4.59
+  v: 0.3
+  w: 0.02
+  h: 2.5
+- kind: box
+  label: 已有插座
+  u: 0.53
+  v: 0.26
+  w: 0.09
+  h: 0.09
+- kind: box
+  label: 黄色定位标记
+  u: 1.48
+  v: 0.57
+  w: 0.05
+  h: 0.05
+- kind: box
+  label: AprilTag 0
+  u: 1.44
+  v: 0.64
+  w: 0.12
+  h: 0.12
+- kind: box
+  label: AprilTag 2
+  u: 2.04
+  v: 0.64
+  w: 0.12
+  h: 0.12
+- kind: box
+  label: AprilTag 4
+  u: 2.64
+  v: 0.64
+  w: 0.12
+  h: 0.12
+tasks:
+- start:
+  - 1.69
+  - 0.3
+  start_label: 已有插座
+  goal:
+  - 0.41
+  - 0.3
+  goal_label: 新插座
+  circuit: strong
+  start_box:
+    u: 1.65
+    v: 0.26
+    w: 0.09
+    h: 0.09
+  goal_box:
+    u: 0.37
+    v: 0.26
+    w: 0.09
+    h: 0.09
+options:
+  restrict_to_reach: true
+  retract_between_turns: true
+  duration: 2.0
+  partition: dp
+  order: sweep
+  routes: joint
+  time_model: traj_v1

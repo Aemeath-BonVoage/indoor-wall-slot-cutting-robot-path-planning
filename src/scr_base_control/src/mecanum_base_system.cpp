@@ -71,6 +71,7 @@ bool ScrMecanumBaseSystem::initSim(
   k_ang_ = param(info, "k_ang", 20.0);
   a_max_ = param(info, "max_accel", 5.0);
   alpha_max_ = param(info, "max_ang_accel", 10.0);
+  drive_mu_ = param(info, "drive_mu", 0.0);
   wheel_kp_ = param(info, "wheel_kp", 0.05);
   pose_velocity_ = param(info, "velocity_source", std::string("pose")) == "pose";
   // 模拟陀螺：imu_rate = 0 时不发布
@@ -117,7 +118,19 @@ bool ScrMecanumBaseSystem::initSim(
   e.seed = static_cast<unsigned int>(param(info, "seed", 1.0));
   encoder_ = std::make_unique<EncoderErrorModel>(kin_, e);
   computeMassProperties();
-  RCLCPP_INFO(log, "ScrMecanumBaseSystem: plant %s", wheel_plant_ ? "wheels" : "force");
+  if (wheel_plant_) {
+    RCLCPP_INFO(
+      log, "ScrMecanumBaseSystem: plant wheels, contact friction %.2f, damping %.0f N s/m",
+      friction_mu_, contact_damping_);
+  } else if (drive_mu_ > 0.0) {
+    RCLCPP_INFO(
+      log, "ScrMecanumBaseSystem: plant force, shared wheel-floor friction limit %.2f",
+      drive_mu_);
+  } else {
+    RCLCPP_INFO(
+      log, "ScrMecanumBaseSystem: plant force, limits %.1f m/s^2 and %.1f rad/s^2",
+      a_max_, alpha_max_);
+  }
   RCLCPP_INFO(
     log, "ScrMecanumBaseSystem: mass %.2f kg, Iz %.3f kg m^2; encoder errors scale "
     "[%.3f %.3f %.3f %.3f] slip %.3f/%.2f s lateral %.3f yaw %.3f seed %u",
@@ -189,10 +202,12 @@ void ScrMecanumBaseSystem::applyWheelContacts(const WheelSpeeds & wc)
   const auto pose = base_->WorldPose();
   const double yaw = pose.Rot().Yaw();
   const double c = std::cos(yaw), s = std::sin(yaw);
-  const auto v = base_->WorldLinearVel();
-  const double wz = base_->WorldAngularVel().Z();
-  const double vx = c * v.X() + s * v.Y();     // 机体系
-  const double vy = -s * v.X() + c * v.Y();
+  // 滑移速度用位姿差分得到的底盘速度（velocity_source = pose）：底盘的一部分位姿变化来自
+  // 约束修正，不出现在连杆速度里（见 updateBodyVelocity），用连杆速度时接触模型看不到这部分
+  // 滑移，也就不会产生阻止它的摩擦力
+  const double wz = wz_;
+  const double vx = c * vxw_ + s * vyw_;       // 机体系
+  const double vy = -s * vxw_ + c * vyw_;
   const double n_max = friction_mu_ * mass_ * 9.81 / 4.0;
   for (size_t i = 0; i < 4; ++i) {
     // 轮子电机：ODE 关节电机，目标转速 + 最大力矩（每个物理步设置）
@@ -288,14 +303,25 @@ hardware_interface::return_type ScrMecanumBaseSystem::write(
   const double vy_w = vc.vx * std::sin(yaw) + vc.vy * std::cos(yaw);
   double fx = mass_ * k_lin_ * (vx_w - vxw_);
   double fy = mass_ * k_lin_ * (vy_w - vyw_);
-  const double f_max = mass_ * a_max_;
+  double tz = inertia_z_ * k_ang_ * (vc.wz - wz_);
   const double f_norm = std::hypot(fx, fy);
-  if (f_norm > f_max) {
-    fx *= f_max / f_norm;
-    fy *= f_max / f_norm;
+  if (drive_mu_ > 0.0) {
+    // 力与力矩由同一组轮地接触提供，共用一个摩擦上限 μ·M·g，超出时按比例缩小（各向同性
+    // 近似，即 cutting_force.static_margins 的 mu_locked；按辊子轴向传力计算时要求略高）
+    const double lever = std::hypot(contact_xy_[0][0], contact_xy_[0][1]);
+    const double scale = frictionScale(fx, fy, tz, lever, drive_mu_ * mass_ * 9.81);
+    fx *= scale;
+    fy *= scale;
+    tz *= scale;
+  } else {
+    const double f_max = mass_ * a_max_;
+    if (f_norm > f_max) {
+      fx *= f_max / f_norm;
+      fy *= f_max / f_norm;
+    }
+    const double t_max = inertia_z_ * alpha_max_;
+    tz = std::clamp(tz, -t_max, t_max);
   }
-  const double t_max = inertia_z_ * alpha_max_;
-  const double tz = std::clamp(inertia_z_ * k_ang_ * (vc.wz - wz_), -t_max, t_max);
   base_->AddForce(ignition::math::Vector3d(fx, fy, 0.0));
   base_->AddTorque(ignition::math::Vector3d(0.0, 0.0, tz));
   // 轮子外观：小增益速度 P 控制（摩擦为 0，对底盘运动无影响）

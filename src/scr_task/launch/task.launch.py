@@ -37,8 +37,10 @@ def generate_launch_description():
             default_value=os.path.join(task_share, 'config', 'task_executor.yaml'),
             description='Behaviour-tree executor parameters'),
     ]
+    # 不给 name=：它会把进程内的全部节点（机械臂客户端、定点保持、传感器、相机）都改成同一个
+    # 名字，ros2 param set /task_skills 的请求会由其中任意一个应答。节点名在代码中给出
     skills = Node(
-        package='scr_arm_controller', executable='task_skill_server', name='task_skills',
+        package='scr_arm_controller', executable='task_skill_server',
         # 后面的文件覆盖前面的：alignment_params 指向的文件里若带 arm_motion 段，以它为准
         output='screen', parameters=[LaunchConfiguration('arm_motion_params'),
                                      LaunchConfiguration('alignment_params'),

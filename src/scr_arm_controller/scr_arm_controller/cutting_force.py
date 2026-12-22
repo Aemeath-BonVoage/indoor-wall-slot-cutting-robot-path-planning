@@ -194,6 +194,11 @@ class Platform:
     tool_y: float = 0.0             # 刀片中心的横向位置（−0.06 … 0.08 m）
     tool_z: float = 0.55            # 刀片中心离地高度（0.26 … 0.81 m）
 
+    @property
+    def contact_lever(self):
+        """接地点到底盘中心的水平距离（米）."""
+        return math.hypot(self.half_length, self.half_width)
+
     def blade_centre(self, depth, radius):
         """刀片中心在 base_link 系中的位置（切深 a 时最深点在墙面内 a 处）."""
         return (self.standoff + depth - radius, self.tool_y, self.tool_z)

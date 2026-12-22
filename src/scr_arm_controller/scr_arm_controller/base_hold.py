@@ -5,21 +5,24 @@
 实测机械臂动作时一站内可漂移约 10 cm。切割 / 扫描期间需要把底盘闭环保持在到位位姿。
 
 机械臂控制器在执行动作时会阻塞主节点的回调，因此本模块使用独立节点和独立线程运行：
-- 每收到一帧里程计（50 Hz）做一次 P 控制，把底盘保持在 hold() 时的位姿（局部闭环，用
+- 每收到一帧里程计（50 Hz）计算一次指令，把底盘保持在 hold() 时的位姿（局部闭环，用
   轮式里程计：融合后的 /odom 在 mm/s 级的慢速运动下明显偏小，见
-  docs/experiments/system_modernization）。控制由里程计消息驱动而不是定时器：节点用仿真
-  时钟，Gazebo 以 10 Hz 发布 /clock，按仿真时间计时的 50 Hz 定时器实际每 0.1 s 连续触发
-  两次，控制周期既不均匀也不是 20 ms（见 docs/experiments/cutting_force 的 Gazebo 验证）；
+  docs/experiments/system_modernization）。控制由里程计消息驱动而不是定时器：定时器按仿真
+  时钟计时，而 gazebo_ros 默认以 10 Hz 发布 /clock，50 Hz 的定时器实际每 0.1 s 连续触发
+  两次，控制周期既不均匀也不是 20 ms（见 docs/experiments/cutting_force 的 Gazebo 验证）。
+  /clock 已改为 100 Hz（scr_description/config/gazebo.yaml），这里仍由消息驱动；
 - 同时订阅 Gazebo 真值（/gazebo/model_states），记录保持期间底盘偏离起点的最大距离与角度。
 
-控制律由节点参数 hold.mode 选择：默认 'dob'（扰动观测器），'p' 为上述比例控制，另有
-'pi' / 'pid' / 'lqg'，除 'p' 外都使用 disturbance_observer.PlanarHold（切割力作用下比例保持
-有稳态偏差，见 docs/experiments/cutting_force）。这些控制律按 50 Hz 的里程计设计：里程计
-的实际周期偏离设计周期一半以上时（例如仿真中 10 Hz 的融合里程计 /odom）自动退回比例
-控制，周期恢复后再切回（扰动观测器在 10 Hz 的里程计上会出现厘米级的极限环，见
-docs/experiments/execution_issues 第 6 节）。其余参数：hold.max_lin、hold.max_ang
-（指令限幅）、hold.observer_bandwidth、hold.delay_steps（测量到指令生效的整拍延迟）、
-hold.velocity_loop_gain、hold.mass、hold.inertia，
+控制律由节点参数 hold.mode 选择（disturbance_observer.PlanarHold）：默认 'dob'（扰动
+观测器），'p' 为比例控制，另有 'pi' / 'pid' / 'lqg'（切割力作用下比例保持有稳态偏差，见
+docs/experiments/cutting_force）。这些控制律按 50 Hz 的里程计设计；丢帧或里程计较慢时，按
+两帧时间戳之差折合的拍数推进观测器并换用对应的增益，间隔 0.2 s 以内（'pid' 为 0.1 s 以内）
+闭环稳定。若仍按每帧 20 ms 计算，扰动观测器在 10 Hz 的里程计上会出现厘米级的极限环（见
+docs/experiments/execution_issues 第 6 节）。其余参数：
+hold.max_lin、hold.max_ang（指令限幅）、hold.observer_bandwidth、hold.delay_steps（测量到
+指令生效的整拍延迟）、hold.velocity_loop_gain、hold.mass、hold.inertia，
+hold.friction_mu（> 0 时三轴指令共用轮地摩擦限制 μ·M·g，见 PlanarHold；与仿真底盘的
+base_friction_mu 取同一个值），
 以及前馈 hold.feedforward_topic（geometry_msgs/WrenchStamped，base_link 系下预计的外力，
 空字符串 = 不用）与 hold.feedforward_gain。
 """
@@ -33,7 +36,9 @@ from nav_msgs.msg import Odometry
 from rclpy.executors import SingleThreadedExecutor
 from rclpy.parameter import Parameter
 
-from scr_arm_controller.disturbance_observer import PeriodGuard, PlanarHold
+from scr_arm_controller.background_node import keep_spinning
+from scr_arm_controller.cutting_force import G, Platform
+from scr_arm_controller.disturbance_observer import PlanarHold
 
 
 def _yaw(q):
@@ -51,13 +56,9 @@ class BaseHold:
 
         def param(name, default):
             return self.node.declare_parameter(name, default).value
-        mode = mode or param('hold.mode', 'dob')
+        self.mode = mode = mode or param('hold.mode', 'dob')
         max_lin = float(param('hold.max_lin', max_lin))
         max_ang = float(param('hold.max_ang', max_ang))
-        self.k_lin, self.k_ang, self.max_lin, self.max_ang = k_lin, k_ang, max_lin, max_ang
-        # 抗扰控制律；None = 比例保持
-        self._law = None
-        self._fallback = False          # 里程计周期与设计不符，暂时退回比例保持
         self._ff = None                 # 预计的外力 (F_x, F_y, M_z)，base_link 系
         self._ff_gain = float(param('hold.feedforward_gain', 1.0))
         k_in = float(param('hold.velocity_loop_gain', 20.0))
@@ -67,19 +68,25 @@ class BaseHold:
         ff_topic = param('hold.feedforward_topic', '')
         # 速度环可抵消的偏航力矩：指令限幅对应 I_z·k_in·max_ang；按整定规则留 1.3 倍裕量
         self._yaw_authority = inertia * k_in * max_ang / 1.3
-        if mode != 'p':
-            self._law = PlanarHold(
-                mode, dt=1.0 / rate_hz, kp=(k_lin, k_lin, k_ang),
-                limits=(max_lin, max_lin, max_ang), k_in=(k_in, k_in, k_in), mass=mass,
-                inertia=inertia, observer_bandwidth=bandwidth, delay_steps=delay_steps)
-            self.node.get_logger().info(f'定点保持控制律：{mode}')
-            if ff_topic:
-                self.node.create_subscription(WrenchStamped, ff_topic, self._on_ff, 10)
+        mu, lever = float(param('hold.friction_mu', 0.0)), Platform().contact_lever
+        friction = mu * mass * G if mu > 0.0 else None
+        if friction is not None:
+            self._yaw_authority = min(self._yaw_authority, friction * lever / 1.3)
+        self._law = PlanarHold(
+            mode, dt=1.0 / rate_hz, kp=(k_lin, k_lin, k_ang),
+            limits=(max_lin, max_lin, max_ang), k_in=(k_in, k_in, k_in), mass=mass,
+            inertia=inertia, observer_bandwidth=bandwidth, delay_steps=delay_steps,
+            friction_force=friction, lever=lever)
+        self.node.get_logger().info(
+            f'定点保持控制律：{mode}'
+            + (f'，摩擦限制 μ = {mu:.2f}（{friction:.0f} N）' if friction else ''))
+        if ff_topic and mode != 'p':
+            self.node.create_subscription(WrenchStamped, ff_topic, self._on_ff, 10)
         self.enabled = True             # False 时只测量漂移、不发控制（用于对比实验）
         self._odom = None
         self._odom_stamp = None         # 最新里程计的时间戳（秒，仿真时间，分辨率不受 /clock 限制）
         self._period = 1.0 / rate_hz
-        self._guard = PeriodGuard(self._period)
+        self._step_stamp = None         # 上一次计算指令所用里程计的时间戳
         # 每帧里程计调用一次的回调 f(时间戳)：需要 50 Hz、按仿真时间均匀执行的后台任务
         # （例如切削状态的发布）挂在这里，不用仿真时钟的定时器
         self.tick_callbacks = []
@@ -91,34 +98,27 @@ class BaseHold:
         self._lock = threading.Lock()
         self.generation = 0             # 每次 hold() 加 1：调用方只释放自己开始的那次保持
 
-        self.node.create_subscription(Odometry, odom_topic, self._on_odom, 20)
+        # 队列深度 2：处理不过来时丢掉旧帧（控制律按实际间隔计算），不积压成延迟
+        self.node.create_subscription(Odometry, odom_topic, self._on_odom, 2)
         self.node.create_subscription(ModelStates, '/gazebo/model_states', self._on_gt, 10)
         self._pub = self.node.create_publisher(Twist, '/cmd_vel', 10)
         self._exec = SingleThreadedExecutor()
         self._exec.add_node(self.node)
-        self._thread = threading.Thread(target=self._exec.spin, daemon=True)
+        self._thread = threading.Thread(target=keep_spinning, daemon=True,
+                                        args=(self._exec, self.node.get_logger()))
         self._thread.start()
 
     # ---------- 回调 ----------
     def _on_odom(self, msg):
         p = msg.pose.pose
         stamp = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
-        ok = self._guard.update(stamp)
-        if self._law is not None and ok == self._fallback:
-            with self._lock:
-                self._fallback = not ok
-                if ok:
-                    self._law.reset()
-            if ok:
-                self.node.get_logger().info('里程计周期恢复，定点保持切回所选控制律')
-            else:
-                self.node.get_logger().error(
-                    f'里程计周期 {self._guard.median * 1e3:.0f} ms 与定点保持的设计周期 '
-                    f'{self._period * 1e3:.0f} ms 不符，定点保持退回比例控制')
-        self._odom_stamp = stamp
         self._odom = (p.position.x, p.position.y, _yaw(p.orientation))
+        self._odom_stamp = stamp
         for cb in self.tick_callbacks:
-            cb(stamp)
+            try:
+                cb(stamp)
+            except Exception as e:  # noqa: BLE001  后台任务出错不能让保持指令停下来
+                self.node.get_logger().error(f'后台任务异常: {e!r}', throttle_duration_sec=1.0)
         self._step()
 
     def _on_gt(self, msg):
@@ -143,36 +143,40 @@ class BaseHold:
         """预计的外力 (F_x, F_y, M_z)（base_link 系）；None = 没有前馈."""
         self._ff = None if wrench is None else tuple(self._ff_gain * v for v in wrench)
 
-    def _step(self):
-        if self._target is None or self._odom is None or not self.enabled:
-            return
+    def _deviation(self):
+        """偏差 = 当前位姿 − 保持点，机体系下的 (e_x, e_y, e_ψ)."""
         x, y, yaw = self._odom
         tx, ty, tyaw = self._target
-        ex, ey = tx - x, ty - y
+        ex, ey = x - tx, y - ty
         c, s = math.cos(yaw), math.sin(yaw)
-        cmd = Twist()
-        if self._law is not None and not self._fallback:
-            # 偏差 = 当前位姿 − 保持点（机体系），与下面比例保持的误差反号
-            dyaw = math.atan2(math.sin(yaw - tyaw), math.cos(yaw - tyaw))
-            with self._lock:
-                vx, vy, wz = self._law.update(
-                    (-(c * ex + s * ey), s * ex - c * ey, dyaw), self._ff)
-            cmd.linear.x, cmd.linear.y, cmd.angular.z = vx, vy, wz
+        return (c * ex + s * ey, -s * ex + c * ey,
+                math.atan2(math.sin(yaw - tyaw), math.cos(yaw - tyaw)))
+
+    def _step(self):
+        # 计算与发布在同一把锁内：release() 清除目标并发布零速度之后，不会再有一条在它
+        # 之前算出的非零指令跟在后面
+        with self._lock:
+            if self._target is None or self._odom is None or not self.enabled:
+                return
+            steps = 1
+            if self._step_stamp is not None:
+                steps = (self._odom_stamp - self._step_stamp) / self._period
+                if 0.0 <= steps < 0.7:  # 里程计快于设计周期，或时间戳重复：等到约一拍
+                    return
+                steps = max(1, round(steps))        # 时间戳倒退（仿真重置）时按一拍
+            self._step_stamp = self._odom_stamp
+            out = self._law.update(self._deviation(), self._ff, steps=steps)
+            cmd = Twist()
+            cmd.linear.x, cmd.linear.y, cmd.angular.z = (float(v) for v in out)
             self._pub.publish(cmd)
-            return
-        cmd.linear.x = max(-self.max_lin, min(self.max_lin, self.k_lin * (c * ex + s * ey)))
-        cmd.linear.y = max(-self.max_lin, min(self.max_lin, self.k_lin * (-s * ex + c * ey)))
-        eyaw = math.atan2(math.sin(tyaw - yaw), math.cos(tyaw - yaw))
-        cmd.angular.z = max(-self.max_ang, min(self.max_ang, self.k_ang * eyaw))
-        self._pub.publish(cmd)
 
     # ---------- 接口 ----------
     def hold(self):
         """从当前位姿开始保持（并开始记录真值漂移）."""
         with self._lock:
-            if self._law is not None:
-                self._law.reset()
+            self._law.reset()
             self._target = self._odom
+            self._step_stamp = None
             self._gt_ref = self._gt
             self.generation += 1
             self._max_drift = 0.0
@@ -200,16 +204,14 @@ class BaseHold:
         return math.hypot(odom[0] - target[0], odom[1] - target[1]), dyaw
 
     def disturbance_estimate(self):
-        """估计的外力 (F_x, F_y, M_z)（base_link 系）；比例保持（含退回时）为 None."""
-        if self._law is None or self._fallback:
-            return None
-        return self._law.disturbance_estimate()
+        """估计的外力 (F_x, F_y, M_z)（base_link 系）；比例保持时为 None."""
+        return None if self.mode == 'p' else self._law.disturbance_estimate()
 
     def release(self):
         """停止保持，返回保持期间的真值最大漂移 (米, 度)；无真值时为 None."""
-        self._target = None
-        self._pub.publish(Twist())
         with self._lock:
+            self._target = None
+            self._pub.publish(Twist())
             had_ref = self._gt_ref is not None
             self._gt_ref = None
             return (self._max_drift, math.degrees(self._max_yaw)) if had_ref else None

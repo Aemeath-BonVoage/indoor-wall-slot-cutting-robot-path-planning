@@ -73,7 +73,9 @@ class SkillServer:
 
     # ---------- 公共 ----------
     def _accept_motion(self, _goal):
-        if self._motion_lock.locked():
+        # 在目标回调里就占用（而不只是检查）运动槽，由 _run_motion 结束时释放：只检查时，两个
+        # 同时到达的目标都会被接受，后一个占住执行器的一个线程一直等锁
+        if not self._motion_lock.acquire(blocking=False):
             self.log.error('已有运动类技能在执行，拒绝新目标')
             return GoalResponse.REJECT
         return GoalResponse.ACCEPT
@@ -95,17 +97,16 @@ class SkillServer:
 
     def _run_motion(self, goal_handle, body, result):
         """执行一个运动类技能：互斥、取消、异常都在这里统一处理."""
-        with self._motion_lock:
-            self._motion_goal = goal_handle
-            t0 = self.skills.sim_now()
+        self._motion_goal = goal_handle
+        t0 = self.skills.sim_now()
+        try:
             try:
                 ok = body(goal_handle.request, result)
             except Exception as e:  # noqa: BLE001  技能异常按失败上报，不让服务器退出
                 self.log.error(f'技能执行异常: {e!r}')
+                self.skills.stop_robot()        # 不让异常之前的速度指令继续生效
                 result.message = repr(e)
                 ok = False
-            finally:
-                self._motion_goal = None
             if hasattr(result, 'duration'):
                 result.duration = self.skills.sim_now() - t0
             result.success = bool(ok)
@@ -117,6 +118,9 @@ class SkillServer:
             else:
                 goal_handle.abort()
             return result
+        finally:
+            self._motion_goal = None
+            self._motion_lock.release()
 
     # ---------- 技能 ----------
     def _fine_align(self, goal_handle):
@@ -134,6 +138,9 @@ class SkillServer:
             if g.standoff > 0.0:
                 sk.distance_from_marker = g.standoff
             if g.mode:
+                if g.mode not in sk.POSITIONING_MODES:
+                    res.message = f'unknown mode {g.mode!r}'
+                    return False
                 sk.positioning_mode = g.mode
             sk.set_phase('align', station=-1)
             sk.servo_feedback = feedback
@@ -147,7 +154,8 @@ class SkillServer:
                 res.origin_residual = sk.set_wall_origin()
                 res.message = 'converged'
             else:
-                res.message = 'fine alignment did not converge'
+                res.message = (f'stale measurements: {sk.servo_fault}' if sk.servo_fault else
+                               'fine alignment did not converge')
             sk.set_phase('hold' if ok else 'idle')
             return ok
 
@@ -168,10 +176,16 @@ class SkillServer:
             if g.standoff > 0.0:
                 sk.distance_from_marker = g.standoff
             sk.set_phase('move', station=-1)
-            sk.observe_before_strafe()
+            if not sk.observe_before_strafe():
+                res.message = 'arm did not retract'
+                return False
             ok = sk.strafe_to(g.lateral_offset, max_lin=g.max_speed or 0.1,
                               timeout=g.timeout or 60.0, ready_cb=feedback)
             if sk.abort_requested():
+                return False
+            if sk.servo_fault:
+                # 估计停留在过期的数据上，残差不可信：不能按“残差可补偿”放行，交给行为树重新对位
+                res.message = f'stale measurements: {sk.servo_fault}'
                 return False
             # 到站（或未收敛）后立即定点保持，残差由 CutStation 测量并补偿
             sk.base_hold.enabled = sk.hold_base
@@ -214,7 +228,18 @@ class SkillServer:
             if g.station >= 0:
                 sk.cur_station = g.station
             if g.compensate:
-                e_l, e_n, psi = sk.measure_residual(g.lateral_offset)
+                residual = sk.measure_residual(g.lateral_offset)
+                if residual is None:
+                    res.message = 'wall not measured at the station'
+                    sk.get_logger().error('到站后没有得到墙面测量，无法补偿残余误差，本站不切割')
+                    return False
+                e_l, e_n, psi = residual
+                if not residual_is_compensable(e_l, e_n, psi):
+                    res.message = 'residual at the station too large'
+                    sk.get_logger().error(
+                        f'到站后残余误差超出补偿范围（横向 {e_l * 1000:+.1f} mm, 离墙 '
+                        f'{e_n * 1000:+.1f} mm, 朝向 {math.degrees(psi):+.2f}°），本站不切割')
+                    return False
                 lim = sk.arm_controller.cartesian_limits
                 pts, res.clamped = compensate_points(pts, is_cut, e_l, e_n, psi, g.tool_offset,
                                                      lim['x'], lim['y'])
@@ -258,9 +283,9 @@ class SkillServer:
 
         def body(g, _res):
             sk.set_phase('arm')
-            sk.move_arm_for_approach(joint1=g.lift)
+            ok = sk.move_arm_for_approach(joint1=g.lift)
             sk.set_phase('idle')
-            return True
+            return ok
 
         return self._run_motion(goal_handle, body, RetractArm.Result())
 

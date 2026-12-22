@@ -13,13 +13,17 @@
 标记都参与更新；odom_since_fix 记录自上次接受标记更新以来的沿墙里程计行程，供任务层
 判断是否需要回到标记重新对位。每个周期的估计发布在 /task_skills/wall_estimate。
 
-标记地图在线估计（estimate_tag_map，默认关闭）：非参考标记的沿墙位置作为 EKF 状态
+数据时效：odom_age() 与 wall_age() 给出里程计历史、墙面更新距当前时刻的滞后，墙面闭环据此
+停车或中止（task_skills.run_wall_servo）。订阅应挂在独立线程的节点上（background_node）。
+
+标记地图在线估计（estimate_tag_map，默认开启）：非参考标记的沿墙位置作为 EKF 状态
 （tag_map_slam.TagMapEKF），地图中的位置只作先验；估计（均值 + 协方差）按 map_output
 定期写成地图 YAML，下一遍作业把它作为 tag_map 载入即为带协方差的先验。
 """
 import bisect
 import math
 import os
+import threading
 from collections import deque
 
 import numpy as np
@@ -50,7 +54,19 @@ def relative_pose(a, b):
 
 
 class WallStateEstimator:
-    """挂在节点上：订阅里程计（默认 /odom）建立位姿历史，step() 时预测并融合新测量."""
+    """
+    挂在节点上：订阅里程计（默认 /odom）建立位姿历史，step() 时预测并融合新测量.
+
+    里程计回调与 step() 可以在不同线程：位姿历史由 _lock 保护。
+    """
+
+    # 里程计队列深度：处理不过来时只留最新的两帧，不积压成滞后；位姿历史按时间戳插值，缺几帧
+    # 没有影响。接收线程得不到处理器时间的部分另计，实际滞后以 odom_age() 为准
+    ODOM_DEPTH = 2
+    # 激光与图像比最新一帧里程计新出不超过这么多秒时按最近的速度外推；更新的帧留待里程计追上
+    MAX_AHEAD = 0.05
+    # 视场内只有一个平面时，墙面拟合残差在相邻光束间的相关系数（多帧平均）低于此值
+    SINGLE_PLANE_CORR = 0.15
 
     def __init__(self, node, servo, history=4.0, odom_topic='/odom', tag_map=None,
                  estimate_scale=False, scale_init=0.0, scale_sigma=0.05,
@@ -78,6 +94,14 @@ class WallStateEstimator:
         self.odom_bias = (0.0, 0.0, 0.0)   # 实验用：与任务节点相同的里程计漂移注入
         self.history = history
         self._hist = deque()               # (t 秒, (x, y, yaw), twist (vx, vy, wz))
+        self._lock = threading.Lock()
+        # 判断数据时效用的时钟：取各节点仿真时钟中最新的一个（单个节点的 /clock 也可能滞后）
+        self.time_sources = [node]
+        self.last_scan_time = None         # 最近一帧用于拟合墙面的激光的时间戳（秒）
+        self.last_wall_time = None         # 其中最近一次被滤波器接受的激光帧的时间戳（秒）
+        self.odom_since_wall = 0.0         # 自上次接受墙面更新以来的里程计行程（米）
+        self._refused = []                 # 自那以后被拒收的拟合与估计之差 (Δd, Δψ, 残差相关)
+        self.reset_lag_stats()
         self._last_pose = None
         self._last_wall = None
         self._last_tag = None
@@ -86,7 +110,7 @@ class WallStateEstimator:
         self.last_tag_time = None          # 最近一次接受标记更新的时刻（秒）
         self.tag_reject_streak = 0
         self.reacquire_after = 15          # 连续拒收这么多帧标记后重新初始化 u
-        node.create_subscription(Odometry, odom_topic, self._on_odom, 50)
+        node.create_subscription(Odometry, odom_topic, self._on_odom, self.ODOM_DEPTH)
         self._pub = (node.create_publisher(WallEstimate, estimate_topic, 10)
                      if WallEstimate is not None and estimate_topic else None)
 
@@ -97,28 +121,43 @@ class WallStateEstimator:
         bx, by, byaw = self.odom_bias
         pose = (p.position.x + bx, p.position.y + by, _yaw(p.orientation) + byaw)
         tw = msg.twist.twist
-        self._hist.append((t, pose, (tw.linear.x, tw.linear.y, tw.angular.z)))
-        while self._hist and t - self._hist[0][0] > self.history:
-            self._hist.popleft()
+        with self._lock:
+            self._hist.append((t, pose, (tw.linear.x, tw.linear.y, tw.angular.z)))
+            while self._hist and t - self._hist[0][0] > self.history:
+                self._hist.popleft()
 
-    def pose_at(self, t):
-        """插值得到 t 时刻的里程计位姿；超出历史范围返回 None."""
-        if not self._hist:
+    def _snapshot(self):
+        """位姿历史的副本：读取期间里程计回调可能正在改写 deque."""
+        with self._lock:
+            return list(self._hist)
+
+    def pose_at(self, t, hist=None):
+        """
+        插值得到 t 时刻的里程计位姿；超出历史范围返回 None.
+
+        t 比最新一帧新、但不超过 MAX_AHEAD 时按最近 0.1 s 的平均速度外推（直接取最新一帧等于
+        忽略这段时间的运动，0.15 m/s 时相差可达 7 mm）。
+        """
+        hist = self._snapshot() if hist is None else hist
+        if not hist:
             return None
-        ts = [h[0] for h in self._hist]
-        if t > ts[-1] + 0.05 or t < ts[0]:
+        ts = [h[0] for h in hist]
+        if t > ts[-1] + self.MAX_AHEAD or t < ts[0]:
             return None
         i = bisect.bisect_left(ts, t)
         if i >= len(ts):
-            return self._hist[-1][1]
+            (x, y, a), dt = hist[-1][1], t - ts[-1]
+            vx, vy, wz = self.velocity(0.1, hist)
+            c, s = math.cos(a), math.sin(a)
+            return x + (c * vx - s * vy) * dt, y + (s * vx + c * vy) * dt, a + wz * dt
         if i == 0 or ts[i] == t:
-            return self._hist[i][1]
-        (t0, a, _), (t1, b, _) = self._hist[i - 1], self._hist[i]
+            return hist[i][1]
+        (t0, a, _), (t1, b, _) = hist[i - 1], hist[i]
         w = (t - t0) / max(t1 - t0, 1e-9)
         dyaw = math.atan2(math.sin(b[2] - a[2]), math.cos(b[2] - a[2]))
         return (a[0] + w * (b[0] - a[0]), a[1] + w * (b[1] - a[1]), a[2] + w * dyaw)
 
-    def velocity(self, window=0.5):
+    def velocity(self, window=0.5, hist=None):
         """
         底盘实测速度 (vx, vy, wz)（base_link）：最近 window 秒里程计位移 / 时间.
 
@@ -126,12 +165,13 @@ class WallStateEstimator:
         ±7 mm/s、±0.3°/s 的抖动（关节 PID 与接触力引起的微振动，位移只有微米级），
         用它判断“已静止”会一直不成立。位移差分相当于 window 内的平均速度。
         """
-        if not self._hist:
+        hist = self._snapshot() if hist is None else hist
+        if not hist:
             return (0.0, 0.0, 0.0)
-        t1, p1, _ = self._hist[-1]
-        p0 = self.pose_at(t1 - window)
+        t1, p1, _ = hist[-1]
+        p0 = self.pose_at(t1 - window, hist)
         if p0 is None:
-            t0, p0, _ = self._hist[0]
+            t0, p0, _ = hist[0]
             window = t1 - t0
         if window <= 1e-6:
             return (0.0, 0.0, 0.0)
@@ -139,7 +179,35 @@ class WallStateEstimator:
         return dx / window, dy / window, dyaw / window
 
     def now(self):
-        return self._hist[-1][0] if self._hist else None
+        hist = self._snapshot()
+        return hist[-1][0] if hist else None
+
+    # ---------- 数据时效 ----------
+    def clock_now(self):
+        """各时间源中最新的仿真时间（秒）."""
+        return max(n.get_clock().now().nanoseconds * 1e-9 for n in self.time_sources)
+
+    def odom_age(self):
+        """最新一帧里程计距当前时刻的滞后（秒）；没有里程计时为无穷大."""
+        t = self.now()
+        return math.inf if t is None else max(self.clock_now() - t, 0.0)
+
+    def scan_age(self):
+        """最近一帧用于拟合墙面的激光距当前时刻的时间（秒），不论是否被接受；没有时为无穷大."""
+        return (math.inf if self.last_scan_time is None
+                else max(self.clock_now() - self.last_scan_time, 0.0))
+
+    def wall_age(self):
+        """最近一次被接受的墙面更新距当前时刻的时间（秒）；还没有时为无穷大."""
+        return (math.inf if self.last_wall_time is None
+                else max(self.clock_now() - self.last_wall_time, 0.0))
+
+    def reset_lag_stats(self):
+        self._lag = [0, 0, 0.0]            # 周期数、里程计滞后超过 0.1 s 的周期数、最大滞后
+
+    def lag_stats(self):
+        """自上次清零以来 step() 时的里程计滞后：(周期数, 超过 0.1 s 的周期数, 最大值 秒)."""
+        return tuple(self._lag)
 
     # ---------- 控制 ----------
     def tag_u(self, tag_id):
@@ -193,6 +261,9 @@ class WallStateEstimator:
         self._last_pose = None
         self._last_wall = None
         self._last_tag = None
+        self.last_wall_time = None
+        self.odom_since_wall = 0.0
+        self._refused = []
         self.u_known = False
         self.last_tag_time = None
         self.tag_reject_streak = 0
@@ -214,6 +285,40 @@ class WallStateEstimator:
         """(d, u, ψ) 的估计；未初始化时为 None."""
         return None if not self.ekf.initialized else self.ekf.x[:3].copy()
 
+    def unseen_rotation(self, n=8):
+        """
+        最近 n 帧墙面拟合连续被拒收，且说明底盘有里程计没有反映的转动 → 朝向差（rad），否则 None.
+
+        依据：视场内只有一个平面，离墙距离与估计相近而朝向不同。门扇、壁柱与墙面平行，全部
+        进入视场后只有距离不同；它们的边缘在视场内时有两个面，拟合残差在相邻光束间相关。
+        """
+        if len(self._refused) < n:
+            return None
+        dd, dpsi, corr = np.mean(self._refused[-n:], axis=0)
+        same_wall = corr < self.SINGLE_PLANE_CORR and abs(dd) < 0.03
+        return float(dpsi) if same_wall and abs(dpsi) > math.radians(1.0) else None
+
+    def reconcile_wall(self, fits):
+        """
+        底盘静止期间的一组墙面拟合（step() 的 info['fit']）与估计不一致时，改用这组拟合.
+
+        单帧检验（99 % 门限）只拒收 1.2° 以上的朝向偏差，更小的偏差时有一两帧通过，估计几乎
+        不动；n 帧平均后噪声降到 1/√n，0.3° 左右即可分辨。不一致时按平均值重新确定 d 与 ψ
+        （u 没有新的测量，保留），返回改动量 (Δd, Δψ)。一致时，或视场内不止一个平面（门扇、
+        壁柱的边缘，拟合本身有偏差，平均不能消除）时不改动，返回 None。
+        """
+        if len(fits) < 3 or not self.ekf.initialized:
+            return None
+        if np.mean([f[3] for f in fits]) > self.SINGLE_PLANE_CORR:
+            return None
+        dist, phi = np.mean([f[:2] for f in fits], axis=0)
+        R = np.mean([f[2] for f in fits], axis=0) / len(fits)
+        diff, nis = self.ekf.check_wall(dist, phi, R)
+        if nis <= self.ekf.gate:
+            return None
+        self.ekf.set_wall(dist, phi, R)
+        return float(diff[0]), float(-diff[1])
+
     def reset_tag_log(self):
         """开始统计新一段（例如一个停靠站）中接受过更新的标记."""
         self.tag_ids_seen = set()
@@ -233,34 +338,55 @@ class WallStateEstimator:
     def step(self):
         """预测 + 融合本周期的新测量. 返回 (状态 or None, 状态说明 dict)."""
         info = {'wall': None, 'tag': None}
-        if not self._hist:
+        hist = self._snapshot()
+        if not hist:
             return None, info
-        now_pose = self._hist[-1][1]
+        now_pose = hist[-1][1]
         ekf = self.ekf
+        age = max(self.clock_now() - hist[-1][0], 0.0)
+        self._lag[0] += 1
+        self._lag[1] += age > 0.1
+        self._lag[2] = max(self._lag[2], age)
 
         if ekf.initialized and self._last_pose is not None:
-            u0 = ekf.x[1]
-            ekf.predict(*relative_pose(self._last_pose, now_pose))
+            u0, step = ekf.x[1], relative_pose(self._last_pose, now_pose)
+            ekf.predict(*step)
             self.odom_since_fix += abs(ekf.x[1] - u0)
+            self.odom_since_wall += math.hypot(step[0], step[1])
         self._last_pose = now_pose
 
-        # 激光墙面
-        wall, why = self.servo.wall_in_base()
+        # 激光墙面：取能与里程计对齐的最新一帧
+        newest = hist[-1][0] + self.MAX_AHEAD
+        scan = self.servo.newest_scan(newest)
+        if scan is None:
+            wall, why = None, '没有能与里程计对齐的激光'
+        else:
+            self.last_scan_time = Time.from_msg(scan.header.stamp).nanoseconds * 1e-9
+            wall, why = self.servo.wall_in_base(scan)
         if wall is not None and (self._last_wall is None or wall['stamp'] > self._last_wall):
-            self._last_wall = wall['stamp']
             T = self._to_now(wall['stamp'], now_pose)
             if T is not None:
+                self._last_wall = wall['stamp']
                 R, t = T
                 n = R @ np.array(wall['normal'])
                 dist = wall['distance'] + float(n @ t)
                 phi = math.atan2(n[1], n[0])
+                info['fit'] = (dist, phi, wall['cov'], wall['corr'])
                 if not ekf.initialized:
                     d, u, psi, _ = WallEKF.init_from((dist, phi), offset=ekf.offset)
                     ekf.reset(d, u, psi)
-                    info['wall'] = 'init'
+                    ok, info['wall'] = True, 'init'
                 else:
+                    diff, _ = ekf.check_wall(dist, phi, wall['cov'])
                     ok, nis = ekf.update_wall(dist, phi, wall['cov'])
                     info['wall'] = 'ok' if ok else f'rejected (NIS {nis:.1f})'
+                    self._refused.append((diff[0], -diff[1], wall['corr']))
+                if ok:
+                    self.last_wall_time = wall['stamp'].nanoseconds * 1e-9
+                    self.odom_since_wall = 0.0
+                    self._refused = []
+            else:
+                info['wall'] = '时间戳超出里程计历史'
         elif wall is None:
             info['wall'] = why
 
@@ -270,7 +396,7 @@ class WallStateEstimator:
 
         # 定位标记（AprilTag：地图内全部标记；色块：只有参考标记）
         if self.servo.detector == 'apriltag':
-            ms, why = self.servo.tags_in_base(stamp_after=self._last_tag)
+            ms, why = self.servo.tags_in_base(stamp_after=self._last_tag, not_after=newest)
         elif wall is not None:
             m, why = self.servo.blob_in_base(wall, stamp_after=self._last_tag)
             ms = [] if m is None else [dict(m, id=self.tag_map.reference_id)]
