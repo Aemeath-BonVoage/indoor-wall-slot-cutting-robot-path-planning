@@ -2,7 +2,7 @@
 """
 处理器繁忙时传感器数据接入的对照（第 11 节）：同一短任务在同样的额外负载下反复启动.
 
-  bash run_intake.sh 4 0 9 before=~/scr_before_ws after=~/colcon_ws one_thread=~/scr_one_thread_ws
+  bash run_intake.sh 2 0 9 before=~/scr_before_ws after=~/colcon_ws one_thread=~/scr_one_thread_ws
   python3 intake_load.py --summary runs/intake     # → intake_load.csv、fig_intake_load.{png,pdf}
 
 三个版本：before 修正前的代码（只在日志中加了一行滞后统计）；after 当前代码；one_thread 当前
@@ -11,7 +11,7 @@
 
 每次启动：整套无界面仿真 → 任务层就绪后开 --burn 个占满一个核的忙循环 → 执行联合规划的前
 --stations 个停靠站（导航 → 精对位 → 逐站横移与空切）→ 结束。里程计打滑种子按启动序号取
---seed0、--seed0 + 1 …，各版本用同一组。--burn 的取值由单独的预备试验定下（README）。
+--seed0、--seed0 + 1 …，各版本用同一组。--burn 的取值由只用 before 版本的预备试验定下（README）。
 
 每次启动记录一行：
   outcome          complete 全部完成 / partial 中途失败 / none 一站都没有完成 / time_limit 超过
@@ -268,7 +268,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.strip().split('\n')[0])
     ap.add_argument('--label', default='after')
     ap.add_argument('--workspace', default='', help='被测工作空间的目录名；与当前环境不符时退出')
-    ap.add_argument('--burn', type=int, default=4)
+    ap.add_argument('--burn', type=int, default=2)
     ap.add_argument('--starts', type=int, default=10)
     ap.add_argument('--first', type=int, default=0, help='起始序号（续跑用）')
     ap.add_argument('--stations', type=int, default=4)
