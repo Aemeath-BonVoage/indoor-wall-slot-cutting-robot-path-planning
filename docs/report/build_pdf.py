@@ -3,6 +3,7 @@
 """把技术报告的 Markdown 渲染为 PDF（离线：本脚本做 Markdown → HTML，Chrome 无界面打印）.
 
   python3 docs/report/build_pdf.py [--chrome=/usr/bin/google-chrome] [--html-only]
+  python3 docs/report/build_pdf.py --summary      # 两页英文简介：summary_en.md → summary_en.pdf
 
 只支持本报告用到的 Markdown 子集：标题、段落、引用、分隔线、有序 / 无序列表（一层嵌套）、
 围栏代码块、GFM 表格、独立成行的图片，以及行内的粗体、斜体、代码、链接。
@@ -89,6 +90,22 @@ li { margin: 1.5pt 0; }
 .en { font-family: 'Noto Serif', 'DejaVu Serif', serif; line-height: 1.36; font-size: 9pt; }
 .en h1 { font-size: 13pt; margin-bottom: 4pt; }
 .en p, .en li { margin: 2.5pt 0; }
+"""
+# 两页英文简介：单栏正文，标题与表格用无衬线体
+CSS_SUMMARY = CSS + """
+@page { size: A4; margin: 13mm 14mm 12mm 14mm; }
+body.en { font-family: 'Liberation Serif', serif; font-size: 10.2pt; line-height: 1.26; }
+.en h1, .en h2, .en th, .en table, .en .caption {
+  font-family: 'Liberation Sans', 'Noto Sans CJK SC', sans-serif; }
+.en h1 { font-size: 15pt; margin: 0 0 2pt; }
+.en h2 { font-size: 11pt; margin: 7pt 0 2pt; padding-bottom: 1pt; }
+.en p { margin: 3pt 0; }
+.en figure { margin: 5pt 0 2pt; }
+.en figure img:not(.phys) { width: 58%; }
+.en .caption { font-size: 7.8pt; margin: 1pt 2% 4pt; line-height: 1.3; }
+.en table { font-size: 8pt; line-height: 1.28; margin: 4pt auto; }
+.en td, .en th { padding: 1.8pt 4pt; }
+.en ul { padding-left: 14pt; }
 """
 
 
@@ -262,15 +279,22 @@ def main():
     chrome = kw.get('chrome') or next((c for c in ('google-chrome', 'google-chrome-stable',
                                                    'chromium', 'chromium-browser')
                                        if shutil.which(c)), None)
-    zh = open(os.path.join(HERE, 'README.md'), encoding='utf-8').read()
-    en = open(os.path.join(HERE, 'abstract_en.md'), encoding='utf-8').read()
-    # PDF 中去掉指向 PDF 自身与英文摘要文件的导航行
-    zh = '\n'.join(ln for ln in zh.split('\n') if not ln.startswith('**技术报告**'))
-    en = '\n'.join(ln for ln in en.split('\n') if not ln.startswith('**Abstract of the'))
-    body = render(zh) + '<div class="pagebreak en">' + render(en) + '</div>'
-    doc = (f'<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">'
-           f'<base href="file://{HERE}/"><title>技术报告</title><style>{CSS}</style></head>'
-           f'<body>{body}</body></html>')
+    if 'summary' in kw:
+        with open(os.path.join(HERE, 'summary_en.md'), encoding='utf-8') as f:
+            body, name = render(f.read()), 'summary_en.pdf'
+        head, title, css, cls = 'en', 'Indoor Wall Slot-Cutting Robot', CSS_SUMMARY, ' class="en"'
+    else:
+        zh = open(os.path.join(HERE, 'README.md'), encoding='utf-8').read()
+        en = open(os.path.join(HERE, 'abstract_en.md'), encoding='utf-8').read()
+        # PDF 中去掉指向 PDF 自身与英文摘要文件的导航行
+        zh = '\n'.join(ln for ln in zh.split('\n') if not ln.startswith('**技术报告**'))
+        en = '\n'.join(ln for ln in en.split('\n') if not ln.startswith('Details: '))
+        body = render(zh) + '<div class="pagebreak en">' + render(en) + '</div>'
+        name = 'report.pdf'
+        head, title, css, cls = 'zh-CN', '技术报告', CSS, ''
+    doc = (f'<!doctype html><html lang="{head}"><head><meta charset="utf-8">'
+           f'<base href="file://{HERE}/"><title>{title}</title><style>{css}</style></head>'
+           f'<body{cls}>{body}</body></html>')
     tmp = tempfile.mkdtemp(prefix='scr_report_')
     page = os.path.join(tmp, 'report.html')
     with open(page, 'w', encoding='utf-8') as f:
@@ -280,7 +304,7 @@ def main():
         return
     if not chrome:
         sys.exit('未找到 Chrome / Chromium，只生成了 HTML：' + page)
-    out = os.path.join(HERE, 'report.pdf')
+    out = os.path.join(HERE, name)
     subprocess.run([chrome, '--headless=new', '--no-sandbox', '--disable-gpu',
                     '--allow-file-access-from-files', '--no-pdf-header-footer',
                     f'--user-data-dir={os.path.join(tmp, "profile")}',

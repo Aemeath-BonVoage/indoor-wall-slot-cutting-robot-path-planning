@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""技术报告的新增图：系统架构图、结果汇总图（3 × 2）。其余图直接引用各实验报告中的原图.
+"""技术报告的新增图：系统架构图、作业流程图、结果汇总图。其余图直接引用各实验报告中的原图.
 
   python3 docs/report/make_figures.py
 
 只读取仓库中已提交的 CSV（docs/experiments/**），不需要 ROS / Gazebo。
-输出：docs/report/fig_architecture.{png,pdf}、docs/report/fig_summary.{png,pdf}
+输出：docs/report/ 下的 fig_architecture、fig_pipeline、fig_summary（png 与 pdf）
 （样式见 docs/figstyle，双栏宽度）
 """
 import csv
@@ -32,11 +32,12 @@ def load(path):
 # ---------------------------------------------------------------------------
 # 系统架构图
 # ---------------------------------------------------------------------------
-def box(ax, x, y, w, h, title, lines=(), fc='#ffffff', ec=INK2, title_size=7.5, dy=0.0235):
+def box(ax, x, y, w, h, title, lines=(), fc='#ffffff', ec=INK2, title_size=7.5, dy=0.0235,
+        top=0.012):
     ax.add_patch(mpatches.FancyBboxPatch((x, y), w, h,
                                          boxstyle='round,pad=0.004,rounding_size=0.008',
                                          fc=fc, ec=ec, lw=0.6))
-    ax.text(x + w / 2, y + h - 0.012, title, ha='center', va='top', fontsize=title_size,
+    ax.text(x + w / 2, y + h - top, title, ha='center', va='top', fontsize=title_size,
             color=INK, fontweight='bold')
     for i, s in enumerate(lines):
         ax.text(x + w / 2, y + h - 0.041 - i * dy, s, ha='center', va='top', fontsize=TXT,
@@ -139,8 +140,8 @@ def fig_architecture(out):
         ['FineAlign · MoveToStation · CutStation', 'HoldBase · ScanMarker · RetractArm'])
     subs = [('Fine alignment', ['AprilTag + LiDAR', 'EKF (d, u, ψ, s)', 'saturated law',
                                 'convergence test']),
-            ('Strafe / hold', ['same wall EKF', 'multi-marker map', 'scale correction',
-                               'hold: P or DOB']),
+            ('Strafe / hold', ['same wall EKF', '+ strafe scale', '+ tag positions',
+                               'hold: observer']),
             ('Cutting', ['residual comp.', 'S-curve trajectory', 'per station',
                          'dry cut in sim.'])]
     for i, (t, ls) in enumerate(subs):
@@ -181,7 +182,8 @@ def fig_architecture(out):
     box(ax, 0.702, 0.185, 0.28, 0.076, 'Earlier: base_control:=plugin',
         ['scr_planar_move force plugin, /odom = truth'], fc='#FBF8FC')
     box(ax, 0.702, 0.026, 0.28, 0.12, 'Other launch options',
-        ['cutting_force:=true (cutting-force plugin)', 'plant:=wheels (wheel-driven, experimental)',
+        ['cutting_force:=true (cutting-force plugin)',
+         'plant:=wheels (wheel-driven, experimental)',
          'localization:=wheel (wheel odom only)', 'odom_error:=false (ideal encoders)'],
         fc='#FBF8FC', dy=0.0215)
 
@@ -199,16 +201,73 @@ def fig_architecture(out):
 
 
 # ---------------------------------------------------------------------------
+# 作业流程图（两页英文简介）
+# ---------------------------------------------------------------------------
+def fig_pipeline(out):
+    fig = fs.figure(width='double', height=1.75, layout='none')
+    ax = fig.add_axes([0, 0, 1, 1])
+    fig.canvas.draw()
+    ax.set_xlim(0, 1)
+    ax.set_ylim(0, 1)
+    ax.axis('off')
+
+    def cell(x, y, w, h, title, lines, fc='#ffffff'):
+        box(ax, x, y, w, h, title, fc=fc, top=0.035)
+        for i, t in enumerate(lines):
+            ax.text(x + w / 2, y + h - 0.137 - i * 0.082, t, ha='center', va='top',
+                    fontsize=TXT, color=INK2)
+
+    group(ax, 0.008, 0.40, 0.262, 0.585, 'Offline', '#EAF2FA')
+    group(ax, 0.288, 0.40, 0.704, 0.585, 'Behaviour tree', '#FBEFE6')
+    y, h = 0.425, 0.40
+    cell(0.018, y, 0.108, h, 'Wall task', ['boxes, openings,', 'load-bearing', 'or not'])
+    cell(0.150, y, 0.110, h, 'Planner', ['slot routes +', 'stations, lower', 'bound on time'])
+    cells = [('Drive to wall', ['Nav2: Smac 2D,', 'MPPI']),
+             ('Fine alignment', ['0.70 m in front', 'of a tag']),
+             ('Strafe', ['to the next', 'station, 12 cm', 'of slot each']),
+             ('Measure', ['base offset,', 'shift the', 'tool path']),
+             ('Cut', ['one arm', 'trajectory per', 'station'])]
+    w, gap, x0 = 0.118, 0.0235, 0.298
+    xs = [x0 + i * (w + gap) for i in range(len(cells))]
+    for x, (t, ls) in zip(xs, cells):
+        cell(x, y, w, h, t, ls)
+    mid = y + h / 2
+    arrow(ax, (0.130, mid), (0.146, mid))
+    arrow(ax, (0.264, mid), (0.294, mid))
+    for a, b in zip(xs, xs[1:]):
+        arrow(ax, (a + w + 0.004, mid), (b - 0.004, mid))
+    # 逐站循环
+    top = y + h + 0.075
+    vline(ax, [(xs[4] + w / 2, y + h + 0.012), (xs[4] + w / 2, top), (xs[2] + w / 2, top)])
+    arrow(ax, (xs[2] + w / 2, top), (xs[2] + w / 2, y + h + 0.012))
+    ax.text(xs[3] + w / 2, top + 0.012, 'repeat for every station', ha='center', va='bottom',
+            fontsize=TXT, color=INK2)
+    # 估计与保持：墙面 EKF 供精对位、横移与到站测量使用；切割时的保持只用轮式里程计
+    cell(xs[0], 0.02, xs[3] + 0.6 * w - xs[0], 0.29, 'Wall EKF', [
+        'tags + LiDAR + wheel odometry: distance, offset,',
+        'heading, strafe scale, tag positions'])
+    cell(xs[3] + 0.6 * w + gap, 0.02, 1.4 * w, 0.29, 'Station hold', [
+        'disturbance observer', '+ force feedforward'])
+    for x in (xs[1] + w / 2, xs[2] + w / 2, xs[3] + 0.3 * w, xs[4] + w / 2):
+        arrow(ax, (x, 0.322), (x, y - 0.012))
+    fs.save(fig, out)
+
+
+# ---------------------------------------------------------------------------
 # 结果汇总图
 # ---------------------------------------------------------------------------
 def fig_summary(out):
-    fig, axs = fs.subplots(3, 2, width='double', height=7.8)
+    fig = fs.figure(width='double', height=7.8)
+    grid = fig.add_gridspec(3, 1)
+    axs = np.array([[fig.add_subplot(c) for c in g.subgridspec(1, 2, width_ratios=w)]
+                    for g, w in zip(grid, ((1.35, 1), (1, 1), (1, 1)))])
 
     # (a) 精对位：第一版 vs 第二版，各条件位置误差
     rows = load(os.path.join(EXP, 'alignment_robustness', 'summary.csv'))
-    conds = [('nominal', 'Nominal'), ('odom_drift_10cm', 'Odom. drift\n10 cm'),
-             ('light_cool', 'Cool\nlight'), ('occlusion_intermittent', 'Intermittent\nocclusion'),
-             ('occlusion_static', 'Static\nocclusion'), ('camera_yaw_1deg', 'Camera\nyaw 1°')]
+    conds = [('nominal', 'Nominal'), ('odom_drift_10cm', 'Drift\n10 cm'),
+             ('light_cool', 'Cool\nlight'), ('occlusion_intermittent', 'Interm.\nocclusion'),
+             ('camera_yaw_1deg', 'Camera\nyaw 1°'), ('occlusion_static', 'Static\nocclusion'),
+             ('sensor_noise_low', 'Noise\n2 px'), ('sensor_noise_high', 'Noise\n5 px')]
     S = {(r['condition'], r['pipeline']): r for r in rows}
     ax = axs[0, 0]
     x = np.arange(len(conds))
@@ -234,9 +293,9 @@ def fig_summary(out):
     ax.set_ylabel(fs.label('Final position error', 'mm'))
     ax.set_ylim(0, 15)
     ax.legend(loc='upper left')
-    fs.panel_label(ax, 'a', 'Fine alignment in Gazebo (n = 8 per condition)')
+    fs.panel_label(ax, 'a', 'Fine alignment, ideal odometry (n = 8 per condition)')
 
-    # (b) 多站执行：每次运行的到站横向误差（均值 ± 站间标准差）
+    # (b) 多站执行：每次运行的到站误差（底盘，补偿前；均值 ± 站间标准差）
     ax = axs[0, 1]
     runs = [('dp', 'v1, run 1', 'baseline'), ('dp_repeat', 'v1, run 2', 'baseline'),
             ('per_slot', 'v1, per-slot plan 1', 'baseline'),
@@ -259,7 +318,7 @@ def fig_summary(out):
     ax.set_ylim(len(runs) - 0.5, -0.5)
     xl = ax.get_xlim()
     ax.set_xlim(xl[0], xl[1] + 0.25 * (xl[1] - xl[0]))     # 右侧留出均值一列
-    ax.set_xlabel(fs.label('Along-wall arrival error, mean ± std. over stations', 'mm'))
+    ax.set_xlabel(fs.label('Base error on arrival, mean ± std.', 'mm'))
     fs.panel_label(ax, 'b', 'Multi-station runs (value: mean)')
 
     # (c) 时间模型：当前默认执行路径下的样本外停靠站（plan_validation 的 5 次验证运行）
@@ -287,7 +346,7 @@ def fig_summary(out):
     ax.set_aspect('equal', adjustable='datalim')
     fs.panel_label(ax, 'c', f'Time model: {len(y)} held-out stations (5 runs)')
 
-    # (d) 真实里程计下的沿墙精度：各配置每次运行的最大到站沿墙误差
+    # (d) 编码器里程计下的沿墙精度：各配置每次运行的最大到站误差（底盘，补偿前）
     ax = axs[1, 1]
     cfgs = [('single_off', 'Single tag, odometry only', 'baseline'),
             ('single_on', 'Single tag, tag updates', 'neutral'),
@@ -296,11 +355,16 @@ def fig_summary(out):
             ('tags_0.6', 'Tag map, 0.6 m spacing', 'alt'),
             ('tags_0.6_err3', 'Tag map 0.6 m, ±3 mm error', 'alt'),
             ('scale_single', 'Single tag + scale estimate', 'alt3'),
-            ('scale_tags_0.6', 'Tag map 0.6 m + scale (default)', 'proposed'),
-            ('default', 'Default, re-run', 'proposed')]
-    runs = load(os.path.join(EXP, 'along_wall_accuracy', 'runs_summary.csv'))
+            ('scale_tags_0.6', 'Tag map 0.6 m + scale estimate', 'proposed'),
+            ('default', 'Same configuration, re-run', 'proposed'),
+            ('defaults', 'Map and scale estimated (default)', 'proposed')]
+    runs = [(r['config'], r['lateral_max_abs_mm']) for r in
+            load(os.path.join(EXP, 'along_wall_accuracy', 'runs_summary.csv'))]
+    runs += [(r['group'], r['arrival_max_mm']) for r in
+             load(os.path.join(EXP, 'along_wall_accuracy', 'pooled_accuracy.csv'))
+             if r['group'] == 'defaults']
     for i, (c, lab, role) in enumerate(cfgs):
-        v = [float(r['lateral_max_abs_mm']) for r in runs if r['config'] == c]
+        v = [float(e) for g, e in runs if g == c]
         ax.plot(v, [i] * len(v), **fs.marker(role, ms=3.5))
         ax.text(1.0, i, f'{np.mean(v):.1f}', ha='right', va='center', fontsize=7,
                 transform=ax.get_yaxis_transform())
@@ -310,15 +374,16 @@ def fig_summary(out):
     ax.set_yticks(range(len(cfgs)))
     ax.set_yticklabels([c[1] for c in cfgs], fontsize=7)
     ax.set_ylim(len(cfgs) - 0.5, -0.5)
-    ax.set_xlabel(fs.label('Max. along-wall arrival error, 11 stations', 'mm'))
-    fs.panel_label(ax, 'd', 'Encoder odometry (value: mean of 2 runs)')
+    ax.set_xlabel(fs.label('Max. base error on arrival, 11 stations', 'mm'))
+    fs.panel_label(ax, 'd', 'Encoder odometry (value: mean over runs)')
 
     # (e) 切割力：各定点保持方式的横槽刀尖偏移（每次运行）
     ax = axs[2, 0]
     runs = load(os.path.join(EXP, 'cutting_force', 'station_runs.csv'))
-    cfgs = [('dry_f5.5', 'No cutting\nforce', 'neutral'), ('p_f5.5', 'P hold\n(earlier)', 'baseline'),
+    cfgs = [('dry_f5.5', 'No cutting\nforce', 'neutral'),
+            ('p_f5.5', 'P hold\n(earlier)', 'baseline'),
             ('dob_f5.5', 'Disturbance\nobserver', 'alt'),
-            ('dobff_f5.5', 'Observer +\n70 % feed-fwd.', 'proposed')]
+            ('dobff_f5.5', 'Observer +\nfeedforward', 'proposed')]
     for i, (c, lab, role) in enumerate(cfgs):
         rr = [r for r in runs if r['config'] == c]
         pk = [float(r['tip_peak_horizontal_mm']) for r in rr]
@@ -340,40 +405,36 @@ def fig_summary(out):
     ax.legend(loc='upper left')
     fs.panel_label(ax, 'e', 'Cutting force in Gazebo (brick, 5.5 mm/s)')
 
-    # (f) 规划收益随时间模型（执行方式）的变化
+    # (f) 停靠站划分与联合规划相对“最少停靠站的集合覆盖 + 单向扫掠”的节省（同一批非承重墙）
     ax = axs[2, 1]
-    rows = load(os.path.join(EXP, 'cutting_force', 'planning_gain.csv'))
-    names = {'align_v3': 'Point to\npoint\n(align_v3)', 'traj_v1': 'Continuous,\n50 mm/s\n(traj_v1)',
-             'cut_brick_v1': 'Continuous,\n5.5 mm/s\n(cut_brick_v1)'}
-    x = np.arange(len(rows))
-    w = 0.36
-    for k, (key, lab, role) in enumerate(
-            [('joint_vs_rule_pct', 'Joint vs. rule-based + DP (non-load-bearing, n = 156)',
-              'proposed'),
-             ('rule_vs_per_slot_pct', 'Rule-based + DP vs. per-slot (n = 275)', 'neutral')]):
-        vals = np.array([float(r[key]) for r in rows])
-        xi = x + (k - 0.5) * w
-        if key == 'joint_vs_rule_pct':
-            ci = np.array([[float(t) for t in r['joint_vs_rule_pct_ci'].split('..')] for r in rows])
-            err = np.vstack([vals - ci[:, 0], ci[:, 1] - vals])
-            ax.bar(xi, vals, w - 0.03, yerr=err, error_kw=dict(lw=0.6, capsize=1.5),
-                   label=lab, **fs.bar(role))
-            tops = ci[:, 1]
-        else:
-            ax.bar(xi, vals, w - 0.03, label=lab, **fs.bar(role))
-            tops = vals
-        for xx, v, t in zip(xi, vals, tops):
-            ax.text(xx, t + 0.3, f'{v:.1f}', ha='center', va='bottom', fontsize=7)
-    ax.set_xticks(x)
-    ax.set_xticklabels([names[r['time_model']] for r in rows], fontsize=7)
-    ax.set_ylabel(fs.label('Mean predicted saving', '%'))
-    ax.set_ylim(0, 14.5)
+    rows = {(r['time_model'], r['method']): r for r in
+            load(os.path.join(EXP, 'task_planning', 'two_stage', 'waterfall.csv'))
+            if r['group'] == 'partition'}
+    models = [('align_v3', 'Point to\npoint'), ('traj_v1', 'Continuous,\n50 mm/s'),
+              ('cut_brick_v1', 'Continuous,\n5.5 mm/s')]
+    for k, (method, lab, role) in enumerate(
+            [('current', 'Rule-based routes, DP stations', 'neutral'),
+             ('joint', 'Joint route and station planning', 'proposed')]):
+        for i, (tm, _) in enumerate(models):
+            r = rows[tm, method]
+            v, lo, hi = (float(r[f'vs_set_cover_{c}']) for c in ('pct', 'lo', 'hi'))
+            ax.bar(i + (k - 0.5) * 0.36, v, 0.33, yerr=[[v - lo], [hi - v]],
+                   error_kw=dict(lw=0.6, capsize=1.5), label=lab if i == 0 else None,
+                   **fs.bar(role))
+            ax.text(i + (k - 0.5) * 0.36, hi + 0.12, f'{v:.1f}', ha='center', va='bottom',
+                    fontsize=7)
+    ax.set_xticks(range(len(models)))
+    ax.set_xticklabels([m[1] for m in models], fontsize=7)
+    ax.set_ylabel(fs.label('Saving against set cover', '%'))
+    ax.set_ylim(0, 8.5)
     ax.legend(loc='upper right')
-    fs.panel_label(ax, 'f', '400 random walls (offline prediction)')
+    n = rows['traj_v1', 'joint']['n']
+    fs.panel_label(ax, 'f', f'Partition walls, predicted time (n = {n})')
     fs.save(fig, out)
 
 
 if __name__ == '__main__':
     fig_architecture(os.path.join(HERE, 'fig_architecture.png'))
+    fig_pipeline(os.path.join(HERE, 'fig_pipeline.png'))
     fig_summary(os.path.join(HERE, 'fig_summary.png'))
-    print('已保存 fig_architecture.{png,pdf}、fig_summary.{png,pdf}')
+    print('已保存 fig_architecture、fig_pipeline、fig_summary（png 与 pdf）')

@@ -39,8 +39,8 @@
 <a href="experiments/fine_alignment/fig_poles.png"><img src="experiments/fine_alignment/fig_poles.png" width="560" alt="闭环极点"></a>
 
 - 报告：[精对位设计与控制分析](experiments/fine_alignment/README.md) · [PDF](experiments/fine_alignment/fig_poles.pdf)
-- 说明：(a) 横轴为归一化增益 k·T（T 为控制周期），纵轴为最大闭环极点模 |z|，黑点线 |z| = 1 为稳定边界；(b) 几个 k·T 下的极点在 z 平面中的位置，单位圆内为稳定。模型含 50 ms 速度环滞后与一拍计算延迟。
-- 要点：本版取 k = 2 /s（k·T = 0.1），最大极点模 0.84，离稳定边界（k·T ≈ 0.58）有充足裕度；增益再大，复极点向单位圆靠近、响应振荡。
+- 说明：(a) 横轴为归一化增益 k·T（T 为控制周期），纵轴为最大闭环极点模 |z|，黑点线 |z| = 1 为稳定边界；虚线为标称周期 50 ms，实线为各次运行的实际周期 100 ms；(b) T = 100 ms 时几个 k·T 下的极点在 z 平面中的位置，单位圆内为稳定。模型含 50 ms 速度环滞后与一拍计算延迟。
+- 要点：本版取 k = 2 /s，实际周期下 k·T = 0.2、最大极点模 0.76，离稳定边界（k·T ≈ 0.6）约 3 倍；增益再大，复极点向单位圆靠近、响应振荡。
 
 ### 1.3 精对位离线仿真：蒙特卡洛
 
@@ -64,7 +64,7 @@
 
 - 报告：[对位鲁棒性对比](experiments/alignment_robustness/README.md) · [PDF](experiments/alignment_robustness/robustness.pdf)
 - 说明：横轴为 10 种测试条件，纵轴为最终真值位置误差（均值 ± 标准差，n = 8 / 格，同一组起点配对）。朱红斜线柱为第一版（色块 + PBVS），蓝色实心柱为本版（AprilTag + 激光 EKF），绿、橙纹理柱为本版换用色块、本版加示教零位；竖排 “all 8 failed” 表示 8 次全部失败。
-- 要点：名义条件下 4.2 ± 0.9 → 0.53 ± 0.21 mm；漂移、强光、冷光、间歇遮挡下本版保持 0.5–0.8 mm。第一版在冷光下 8 次全部丢失色块；本版在全程遮挡下 8 次都不运动并报告失败。相机 1° 安装偏角带来约 10 mm 偏差，示教零位后降到 1.0 mm。
+- 要点：里程计为真值时，名义条件下 4.2 ± 0.9 → 0.53 ± 0.21 mm；漂移、强光、冷光、间歇遮挡下本版保持 0.5–0.8 mm，传感器噪声加到 5 px / 5 cm 时为 3.2 ± 2.0 mm，与第一版（3.8 ± 1.2 mm）差别不大。换成带误差的编码器里程计后为 1.14 ± 0.75 mm（n = 24，图中没有）。第一版在冷光下 8 次全部丢失色块；本版在全程遮挡下 8 次都不运动并报告失败。相机 1° 安装偏角带来约 10 mm 偏差，示教零位后降到 1.0 mm。
 
 ### 1.6 本版的估计时间历程
 
@@ -102,7 +102,7 @@
 
 - 报告：[视觉伺服方法对比 · 可观性](experiments/ibvs_vs_pbvs/README.md) · [PDF](experiments/ibvs_vs_pbvs/fig_observability.pdf)
 - 说明：(a)(b) 横轴为标记边长，纵轴为单帧测量的标准差（对数刻度）：橙线为 IBVS 四角点（每 1 px 角点噪声），绿点划线为激光拟合墙面 (a) 或已知朝向时的质心横向 (b)。(c) 闭环稳态偏航误差（均方根），按标记边长分组。
-- 要点：5 cm 标记下 IBVS 的特征雅可比条件数为 314，单帧偏航标准差 8.7°，约为激光拟合墙面（0.23°）的 40 倍；纯 IBVS 的偏航几乎不可观，这是保留 PBVS 的主要原因。
+- 要点：5 cm 标记下 IBVS 的特征雅可比条件数为 314（10 cm 标记为 146），单帧偏航标准差 8.7°，约为激光拟合墙面（0.23°）的 40 倍；纯 IBVS 的偏航几乎不可观，这是保留 PBVS 的主要原因。
 
 ### 1.10 视觉伺服方法对比：噪声扫描
 
@@ -127,6 +127,14 @@
 - 报告：[视觉伺服方法对比 · E4](experiments/ibvs_vs_pbvs/README.md) · [PDF](experiments/ibvs_vs_pbvs/fig_trajectories.pdf)
 - 说明：6 个大范围起点（离墙 0.8–2 m、横向 ±0.8 m、朝向 ±35°，基准噪声）。上排为俯视轨迹（墙在上方，短线为朝向，十字为目标位姿），下排为标记质心在图像中的轨迹（方框为画面边界）。
 - 要点：三种方法都没有让标记离开视野；PBVS 的路线最直，IBVS 与混合方案的路线更弯曲。
+
+### 1.13 限幅与延迟同时存在时的稳定性：离散圆判据
+
+<a href="experiments/fine_alignment/fig_absolute_stability.png"><img src="experiments/fine_alignment/fig_absolute_stability.png" width="640" alt="离散圆判据"></a>
+
+- 报告：[精对位设计与控制分析 §2.4](experiments/fine_alignment/README.md#24-控制分析)、[切割力扰动与抗扰定点保持 §12.5](experiments/cutting_force/README.md#125-限幅时的稳定性) · [PDF](experiments/fine_alignment/fig_absolute_stability.pdf)
+- 说明：回路的频率特性 L(e^{jωT})。曲线整体在竖直点线 Re L = −1 右侧、且线性闭环稳定时，带限幅的回路全局渐近稳定（充分条件）。(a) 精对位控制律，两种控制周期；(b) 扰动观测器定点保持的偏航轴，刀具不在墙内，真实速度环增益取标称值的 0.25–4 倍；(c) 同一回路在切割中，三档进给。计算结果，没有实验数据。
+- 要点：精对位在两种周期下都通过，增益离判据的上限还有 2.5 倍以上；定点保持在墙外只有增益降到 0.25 倍时不通过；切割中 5.5、8.8 mm/s 通过但余量只有 4–5 %，1 mm/s 不通过。
 
 ## 二、规划
 
@@ -168,7 +176,7 @@
 
 - 报告：[墙面开槽规划：C++ 增强 A\* 与施工规范](experiments/cpp_planner/README.md) · [PDF](experiments/cpp_planner/wall_comparison.pdf)
 - 说明：(a)–(c) 三个典型场景（墙面坐标，cm）：朱红虚线为第一版规划器，蓝实线为带规范的 C++ 规划器（弯处画出半径 12 cm 的弯管），浅灰为障碍及其规范边距，每幅下方注明是否合规及违反的条款。(d) 各方法输出违规路线的场景占比（非承重墙 100 个，承重墙 40 个场景）。
-- 要点：C++ 规划器在 140 面墙上 0 条违规路线；第一版规划器在 106 面墙上违规（横槽超长、弯放不下、承重墙开横槽）。承重墙上 6 例无合规路线，规划器明确报告而不是勉强绕行。
+- 要点：C++ 规划器在 140 面墙上 0 条违规路线；第一版规划器在 106 / 140 面墙上违规（横槽超长、弯放不下、承重墙开横槽），不计“横槽 ≤ 50 cm”这条行业做法时为 27 / 140。承重墙上 6 例无合规路线，规划器明确报告而不是勉强绕行。
 
 ### 2.6 任务级联合规划：示例墙
 
@@ -184,15 +192,15 @@
 
 - 报告：[任务级联合规划](experiments/task_planning/README.md) · [PDF](experiments/task_planning/fig_results.pdf)；其他时间模型：[`align_v2`](experiments/task_planning/align_v2/fig_results.png)、[`align_v3`](experiments/task_planning/align_v3/fig_results.png)
 - 说明：(a) 非承重墙上每面墙的预测时间节省（按槽数分组，黑横线为均值）；(b) 与下界差距的累积分布，0 处的阶跃高度即被证明最优的比例；(c) 得到合规方案的墙数；(d) 规划耗时（点为中位数，竖线为 5–95 分位）。灰为逐槽划分，朱红为规则路线 + DP，蓝为联合规划。
-- 要点：联合规划从不比规则路线慢，非承重墙上平均再省 3.5 %（95 % CI [3.1, 4.0] %，n = 156），相对逐槽划分共省 11.9 %；92 % 的墙被下界证明最优。代价是规划耗时中位数由 25 ms 增加到 0.40 s。
+- 要点：联合规划的候选中包含规则路线，所以按预测时间不会更慢；非承重墙上平均再省 3.5 %（95 % CI [3.1, 4.0] %，n = 156），相对逐槽划分共省 11.9 %。非承重墙中 135 / 156 面被下界证明最优，规则路线 + DP 为 46 / 156 面；承重墙只能走竖槽，两种方法都全部得证。代价是规划耗时中位数由 25 ms 增加到 0.40 s。与已发表的划分方法的比较见 2.13。
 
 ### 2.8 无合规方案的墙：诊断与替代方案
 
 <a href="experiments/room_planning/fig_fallback.png"><img src="experiments/room_planning/fig_fallback.png" width="640" alt="诊断与替代方案"></a>
 
 - 报告：[房间级规划与替代方案](experiments/room_planning/README.md#a4-结果) · [PDF](experiments/room_planning/fig_fallback.pdf)；示例墙：[PNG](experiments/room_planning/fig_fallback_example.png) · [PDF](experiments/room_planning/fig_fallback_example.pdf)
-- 说明：106 面联合规划无解的墙。(a) 约束性规则的归类，按槽数堆叠；(b) 各级替代方案各自能解出的墙数，Any 为至少一级可行；(c) 各级排序第一的方案的代价（对数轴，单价为假设）。
-- 要点：不放松规范，102 面得到合规方案：70 面换引线点，32 面改走地面；走顶棚与移动线盒从未成为首选。
+- 说明：逐条规划没有找到方案的 106 面墙。(a) 约束性规则的归类，按槽数堆叠；(b) 各级替代方案各自能解出的墙数，Any 为至少一级可行；(c) 各级排序第一的方案的代价（对数轴，单价为假设）。
+- 要点：不放松规范，102 面得到合规的替代方案：70 面换引线点，32 面改走地面；走顶棚与移动线盒从未成为首选。“没有找到方案”不等于任务无解：此后的第二阶段（2.11）查明其中 26 面不改任务就有合规方案，25 面证明无解，55 面仍未知。
 
 ### 2.9 房间级规划：示例房间
 
@@ -209,6 +217,30 @@
 - 报告：[房间级规划与替代方案](experiments/room_planning/README.md#b-部分200-个随机房间) · [PDF](experiments/room_planning/fig_room_results.pdf)
 - 说明：(a) 固定顺序与最近邻比最优方案多用的时间，按有任务的墙数分组；(b) 最优方案预测时间的构成；(c) 各方法与最优的差距的累积分布；(d) 规划耗时的三个部分（对数轴）。
 - 要点：比固定顺序快 1.44 %，比最近邻快 0.36 %；墙上作业占 81 %，首次精对位占 13 %，导航占 6 %。访问顺序的优化空间有限。
+
+### 2.11 第二阶段：协商式布线与无解证明
+
+<a href="experiments/task_planning/two_stage/fig_two_stage.png"><img src="experiments/task_planning/two_stage/fig_two_stage.png" width="640" alt="两阶段结果"></a>
+
+- 报告：[任务级联合规划 · 第二阶段](experiments/task_planning/README.md#第二阶段协商式布线与无解证明) · [PDF](experiments/task_planning/two_stage/fig_two_stage.pdf)
+- 说明：400 面随机墙按槽数分组。(a) 引线点随机、(b) 引线点就近时，各结论的墙数：蓝为逐条规划得到方案，绿点纹为逐条规划失败后由协商式布线得到方案，朱红斜线为已证明无解，灰竖线为仍未知；柱顶为有方案的墙数 / 墙数。(c) 引线点随机时每面墙的规划耗时（对数轴，黑横线为中位数）。
+- 要点：随机引线时 320 / 400 面有方案（逐条 291 + 协商 29），25 面证明无解，55 面未知；就近引线时 365 / 400。没有找到方案的墙集中在 3–4 条槽。协商式布线与无解证明的耗时中位数为几秒到二十秒，逐条规划约 0.6 s。
+
+### 2.12 第二阶段的两面示例墙
+
+<a href="experiments/task_planning/two_stage/fig_second_stage_example.png"><img src="experiments/task_planning/two_stage/fig_second_stage_example.png" width="640" alt="第二阶段示例"></a>
+
+- 报告：[任务级联合规划 · 第二阶段](experiments/task_planning/README.md#第二阶段协商式布线与无解证明) · [PDF](experiments/task_planning/two_stage/fig_second_stage_example.pdf)
+- 说明：墙面坐标，浅蓝带为机械臂可切高度，竖框为停靠站的切割窗口，方点为引线点，圆点为新点位。(a) 两条槽各自单独规划时互相交叉；(b) 同一面墙协商后的方案；(c) 另一面墙，两条槽的四个端点沿墙交错，已证明无解。
+- 要点：先定的槽总走自己的最优，换规划顺序也改变不了 (a) 的冲突；协商式布线让两条槽都偏离各自的最优。(c) 的无解来自端点的相对位置，与开槽规范无关。
+
+### 2.13 与已发表划分方法的比较
+
+<a href="experiments/task_planning/two_stage/fig_waterfall.png"><img src="experiments/task_planning/two_stage/fig_waterfall.png" width="640" alt="各方法的预测节省"></a>
+
+- 报告：[任务级联合规划](experiments/task_planning/README.md) · [PDF](experiments/task_planning/two_stage/fig_waterfall.pdf)
+- 说明：各方法相对逐槽划分的预测时间节省，(a) 全部配对墙，(b) 非承重墙；三组为三个时间模型。橙色网纹为最小集合覆盖 + 扫掠顺序（已发表方法的做法），朱红斜线为分段感知的 DP，蓝为联合规划，白柱为下界给出的最大可能节省；误差线为 95 % 置信区间。
+- 要点：非承重墙上联合规划比最小集合覆盖再省 5.2 / 1.8 / 3.5 %（逐点执行 / 连续轨迹 / 烧结砖限速进给，n = 154），离下界不到 0.4 个百分点；执行方式不同，收益差别很大。
 
 ## 三、执行
 
@@ -233,16 +265,16 @@
 <a href="experiments/along_wall_accuracy/fig_error_vs_distance.png"><img src="experiments/along_wall_accuracy/fig_error_vs_distance.png" width="640" alt="沿墙误差"></a>
 
 - 报告：[多站沿墙精度](experiments/along_wall_accuracy/README.md) · [PDF](experiments/along_wall_accuracy/fig_error_vs_distance.pdf)
-- 说明：横轴为停靠站离参考标记的沿墙距离，上排为到站沿墙误差（真值），下排为补偿后的刀尖沿墙误差。颜色区分方法组（朱红 基线、绿 多标记、橙 重新对位、蓝 比例修正、黑 默认配置），标记形状区分组内配置，实线 / 虚线为两个打滑种子，灰色区域为参考标记可见的范围。
-- 要点：只用里程计时误差随距离线性增长，最远站约 −25 mm；按行程回到标记重新对位不能消除这一趋势。每站都能看到标记（多标记间距 0.3 / 0.6 m）或在线估计横移比例时，最大误差降到 1.3–2.8 mm；二者组合为 1.5 mm，已设为默认配置（复测 1.6–2.1 mm）。
+- 说明：横轴为停靠站离参考标记的沿墙距离，上排为到站误差（底盘真值相对站点目标，补偿前），下排为沿墙估计误差（估计减真值，取反号）。颜色区分方法组（朱红 基线、绿 多标记、橙 重新对位、蓝 比例修正、黑 默认配置），标记形状区分组内配置，实线 / 虚线为两个打滑种子，灰色区域为参考标记可见的范围。
+- 要点：只用里程计时误差随距离线性增长，最远站约 −25 mm；按行程回到标记重新对位不能消除这一趋势。每站都能看到标记（多标记间距 0.3 / 0.6 m）或在线估计横移比例时，最大到站误差降到 1.3–2.8 mm（两次运行的均值）；二者组合为 1.5 mm。这一组合此后共有 53 次运行，中位数 1.40 mm（0.79–2.14 mm），见 3.34。
 
 ### 3.4 精度与耗时
 
 <a href="experiments/along_wall_accuracy/fig_accuracy_time.png"><img src="experiments/along_wall_accuracy/fig_accuracy_time.png" width="640" alt="精度与耗时"></a>
 
 - 报告：[多站沿墙精度](experiments/along_wall_accuracy/README.md) · [PDF](experiments/along_wall_accuracy/fig_accuracy_time.pdf)
-- 说明：每个点为一次运行，横轴为任务总耗时（含导航与精对位），纵轴为最大到站沿墙误差 (a) 与补偿后刀尖最大沿墙误差 (b)（对数刻度）；颜色与标记同 3.3。越靠左下越好。
-- 要点：重新对位多花 50–100 s，最大误差仍有 18–21 mm；多标记或比例估计的总耗时约 295 s（比只用里程计多约 23 s，来自站间回到观测位姿），最大误差降到 1.3–2.8 mm。
+- 说明：每个点为一次运行，横轴为任务总耗时（含导航与精对位），纵轴为最大到站误差（底盘，补偿前）(a) 与最大沿墙估计误差 (b)（对数刻度）；颜色与标记同 3.3。越靠左下越好。
+- 要点：重新对位多花 50–100 s，最大到站误差仍有 18–21 mm；多标记或比例估计的总耗时约 295 s（比只用里程计多约 23 s，来自站间回到观测位姿），最大到站误差降到 1.3–2.8 mm。
 
 ### 3.5 横移比例的在线估计
 
@@ -321,7 +353,7 @@
 <a href="experiments/cutting_force/fig_frequency.png"><img src="experiments/cutting_force/fig_frequency.png" width="560" alt="频率响应"></a>
 
 - 报告：[切割力扰动与抗扰定点保持](experiments/cutting_force/README.md#55-离散闭环极点裕度与柔度) · [PDF](experiments/cutting_force/fig_frequency.pdf)
-- 说明：偏航轴离散闭环（50 Hz，一拍延迟）。(a) 横向切削力到刀尖沿墙偏移的动态柔度；(b) 灵敏度函数，峰值越高鲁棒性越差。朱红虚线为现有的比例保持，蓝实线为扰动观测器。
+- 说明：偏航轴离散闭环（50 Hz，一拍延迟），**刀具不在墙内**；切割中的回路见 3.31。(a) 横向切削力到刀尖沿墙偏移的动态柔度；(b) 灵敏度函数，峰值越高鲁棒性越差。朱红虚线为现有的比例保持，蓝实线为扰动观测器。
 - 要点：比例保持在低频有 4.7 mm/N 的静态柔度；带积分作用的控制律把低频柔度降为零，但 5–20 rad/s 附近的峰值仍有 2.8–5.5 mm/N。
 
 ### 3.15 定点保持控制律：设计折中与鲁棒性
@@ -329,7 +361,7 @@
 <a href="experiments/cutting_force/fig_robustness.png"><img src="experiments/cutting_force/fig_robustness.png" width="640" alt="设计折中与鲁棒性"></a>
 
 - 报告：[切割力扰动与抗扰定点保持](experiments/cutting_force/README.md#55-离散闭环极点裕度与柔度) · [PDF](experiments/cutting_force/fig_robustness.pdf)
-- 说明：(a) 各控制律沿整定参数扫描得到的“灵敏度峰值 – 1 N·m 阶跃力矩下的刀尖峰值”曲线，越靠左下越好；(b) 真实速度环增益偏离标称值时的最大闭环极点模；(c) 同一整定规则下刀尖峰值随速度环增益与控制周期的变化，黑点线为“10 N·m 阶跃下 1 mm”所需的水平。
+- 说明：同样是刀具不在墙内的回路。(a) 各控制律沿整定参数扫描得到的“灵敏度峰值 – 1 N·m 阶跃力矩下的刀尖峰值”曲线，越靠左下越好；(b) 真实速度环增益偏离标称值时的最大闭环极点模；(c) 同一整定规则下刀尖峰值随速度环增益与控制周期的变化，黑点线为“10 N·m 阶跃下 1 mm”所需的水平。
 - 要点：相近的鲁棒性下扰动观测器的瞬态峰值最小；速度环增益在 0.25–4 倍内各控制律都稳定。50 Hz 外环加 20 /s 的速度环最好也有 2.7 mm/(N·m)，瓶颈是速度环增益而不是控制律。
 
 ### 3.16 切入方式与时间响应（离线仿真）
@@ -370,7 +402,7 @@
 
 - 报告：[切割力扰动与抗扰定点保持](experiments/cutting_force/README.md#103-阶跃外力稳态与各控制律的瞬态) · [PDF](experiments/cutting_force/fig_gazebo_step.pdf)
 - 说明：(a) 2 N·m 偏航力矩阶跃下各控制律的刀尖偏移，彩色线为 Gazebo 真值，黑色细点线为模型；(b) 14 次试验的峰值，预测对实测；(c) 8.6 N·m、默认限幅下的响应（对数刻度）。每个工况 n = 1。
-- 要点：修正里程计的积分方式后，12 次试验的峰值误差在 6 % 以内；扰动观测器的峰值约为 PI 的一半，与预测一致。
+- 要点：扰动观测器的峰值约为 PI 的一半，与预测一致。图中的模型在 12 次试验上峰值误差 6 % 以内、最大一次 36 %；此后改正回路延迟、里程计积分与驱动力作用点，14 次全部在 3.2 % 以内（[12.2 节](experiments/cutting_force/README.md#122-回路延迟与驱动力作用点)）。
 
 ### 3.21 带切割力的整墙试验
 
@@ -378,7 +410,7 @@
 
 - 报告：[切割力扰动与抗扰定点保持](experiments/cutting_force/README.md#105-带切割力的整面墙) · [PDF](experiments/cutting_force/fig_gazebo_stations.pdf)
 - 说明：烧结砖，进给 5.5 mm/s。(a) 一个停靠站上作用在底盘的偏航力矩，实际施加值与名义值；(b) 同一站在三种保持方式下的刀尖偏移（对数刻度，黑点线为 1 mm）；(c) 各配置每次运行的横槽刀尖偏移，实心为峰值，空心为均方根。
-- 要点：比例保持 81–85 mm、覆盖率 40 %；扰动观测器 8.3–9.0 mm；加前馈 5.0–6.2 mm（均方根 1.2 mm），约为离线预测的两倍。
+- 要点：比例保持 81–85 mm、覆盖率 40 %；扰动观测器 8.3–9.0 mm；加前馈 5.0–6.2 mm（均方根 1.2 mm）。偏移沿槽线方向，切深方向最大 0.50–0.56 mm。第一版离线预测只有它的一半，原因是假设切削力在 4 s 内缓慢建立，见 3.33。
 
 ### 3.22 进给上限与规划收益
 
@@ -393,7 +425,7 @@
 <a href="experiments/tag_map_estimation/fig_validation.png"><img src="experiments/tag_map_estimation/fig_validation.png" width="560" alt="标记地图在线估计：仿真器检验"></a>
 
 - 报告：[标记地图在线估计](experiments/tag_map_estimation/README.md) · [PDF](experiments/tag_map_estimation/fig_validation.pdf)
-- 说明：10 组配置下每次运行 11 站中的最大沿墙误差（对数刻度）：朱红方块为 Gazebo 的两次运行，蓝点与横线为离线仿真 40 次的平均与 5–95 分位。
+- 说明：10 组配置下每次运行 11 站中的最大沿墙估计误差（底盘沿墙位置的估计减真值，对数刻度）：朱红方块为 Gazebo 的两次运行，蓝点与横线为离线仿真 40 次的平均与 5–95 分位。
 - 要点：20 次 Gazebo 运行中 19 次落在仿真的 5–95 分位内。
 
 ### 3.24 标记地图在线估计：粘贴误差的影响
@@ -401,7 +433,7 @@
 <a href="experiments/tag_map_estimation/fig_mc_methods.png"><img src="experiments/tag_map_estimation/fig_mc_methods.png" width="640" alt="标记地图在线估计：粘贴误差的影响"></a>
 
 - 报告：[标记地图在线估计](experiments/tag_map_estimation/README.md) · [PDF](experiments/tag_map_estimation/fig_mc_methods.pdf)
-- 说明：3 个标记（间距 0.6 m）时，11 站最大沿墙误差的平均与 95 分位随粘贴误差的变化；(a) 不估计横移比例，(b) 估计横移比例。朱红虚线为名义地图，黑点线为实测地图，蓝实线为在线估计。每格 n = 100，离线仿真。
+- 说明：3 个标记（间距 0.6 m）时，11 站最大沿墙估计误差的平均与 95 分位随粘贴误差的变化；(a) 不估计横移比例，(b) 估计横移比例。朱红虚线为名义地图，黑点线为实测地图，蓝实线为在线估计。每格 n = 100，离线仿真。
 - 要点：名义地图的误差随粘贴误差增长（σ = 5 mm 时 4.79 mm），在线估计保持在 1.1–1.2 mm。
 
 ### 3.25 标记地图在线估计：标记数量
@@ -409,7 +441,7 @@
 <a href="experiments/tag_map_estimation/fig_mc_layouts.png"><img src="experiments/tag_map_estimation/fig_mc_layouts.png" width="640" alt="标记地图在线估计：标记数量"></a>
 
 - 报告：[标记地图在线估计](experiments/tag_map_estimation/README.md) · [PDF](experiments/tag_map_estimation/fig_mc_layouts.pdf)
-- 说明：粘贴误差 σ = 3 mm 时不同标记布局下每次最大误差的平均与 95 分位（对数刻度）；(a) 不估计横移比例，(b) 估计横移比例。n = 100，离线仿真。
+- 说明：粘贴误差 σ = 3 mm 时不同标记布局下每次最大沿墙估计误差的平均与 95 分位（对数刻度）；(a) 不估计横移比例，(b) 估计横移比例。n = 100，离线仿真。
 - 要点：2 / 3 / 6 个标记时在线估计为 1.87 / 1.13 / 0.98 mm；两个标记不同框时必须估计横移比例。
 
 ### 3.26 标记地图在线估计：录制数据回放
@@ -441,8 +473,8 @@
 <a href="experiments/tag_map_estimation/fig_gazebo_stations.png"><img src="experiments/tag_map_estimation/fig_gazebo_stations.png" width="640" alt="标记地图在线估计：Gazebo 中的站点误差"></a>
 
 - 报告：[标记地图在线估计](experiments/tag_map_estimation/README.md#8-gazebo-验证) · [PDF](experiments/tag_map_estimation/fig_gazebo_stations.pdf)
-- 说明：每次运行 11 站补偿后刀尖沿墙误差的最大值（对数坐标）。蓝色圆点为在线估计，朱红方块为已知地图；灰色带为离线预期的 5–95 分位，黑线为预期平均。
-- 要点：地图偏 ±5 mm 时按已知地图使用约 6 mm，在线估计 0.9–2.0 mm；两个标记不同框且不估计比例时 13–17 mm，与预期的失效一致。
+- 说明：每次运行 11 站沿墙估计误差的最大值（对数坐标）。蓝色圆点为在线估计，朱红方块为已知地图；灰色带为离线预期的 5–95 分位，黑线为预期平均。
+- 要点：地图偏 ±5 mm 时按已知地图使用约 6 mm，在线估计第一遍 1.3–2.0 mm、用估得的地图再做一遍 0.9–1.4 mm；换算到刀尖（补偿后）为 5.3–5.6 mm、0.60–0.69 mm 与 0.41–0.63 mm。两个标记不同框且不估计比例时 13–17 mm，与预期的失效一致。
 
 ### 3.30 标记地图在线估计：地图误差与协方差
 
@@ -451,6 +483,38 @@
 - 报告：[标记地图在线估计](experiments/tag_map_estimation/README.md#8-gazebo-验证) · [PDF](experiments/tag_map_estimation/fig_gazebo_map.pdf)
 - 说明：(a) 三个标记的在线估计运行中导出地图的误差与导出的 1σ；(b) 全部在线估计运行的归一化误差（误差 / 导出 σ）。
 - 要点：ID 2 的误差 +0.27 ± 0.10 mm；只在视窗边缘被看到的 ID 4 为 +0.74 ± 0.35 mm，导出的协方差对它偏乐观。
+
+### 3.31 切割中的闭环：线性分析
+
+<a href="experiments/cutting_force/fig_incut_linear.png"><img src="experiments/cutting_force/fig_incut_linear.png" width="640" alt="切割中的线性分析"></a>
+
+- 报告：[切割力扰动与抗扰定点保持 §12](experiments/cutting_force/README.md#12-切割中的闭环) · [PDF](experiments/cutting_force/fig_incut_linear.pdf)
+- 说明：烧结砖横槽。(a) 横向切削力到刀尖沿墙偏移的动态柔度，细线为刀具在墙外，粗线为切割中（5.5 mm/s）；(b) 扰动观测器保持时两个振荡模态的阻尼比随进给与切深的变化，粗线为 0.1–0.3 Hz 的慢模态，细线为 6–15 Hz 的快模态；(c) 快模态频率随插件中假设的速度低通时间常数的变化，方块为 Gazebo 单刀试验（每点 n = 1），其余为计算。
+- 要点：切削力随进给增大，相当于给底盘加了一个很大的阻尼，定点保持面对的是另一个对象：相位裕度由墙外的 52° 降到 29°，灵敏度峰值由 1.37 升到 2.84，并出现周期 6–7 s 的慢振荡。快模态由仿真假设的低通决定，不代表真实机器。
+
+### 3.32 切割中的闭环：平均响应
+
+<a href="experiments/cutting_force/fig_incut_ensemble.png"><img src="experiments/cutting_force/fig_incut_ensemble.png" width="640" alt="平均响应"></a>
+
+- 报告：[切割力扰动与抗扰定点保持 §12.4](experiments/cutting_force/README.md#124-与-gazebo-记录的对照) · [PDF](experiments/cutting_force/fig_incut_ensemble.pdf)
+- 说明：扰动观测器保持下，横槽进给开始后的刀尖偏移（沿进给方向，正值为领先）。黑线与灰带为 Gazebo 中 28 刀的均值与标准误，蓝线为同种子的离线重放，朱红虚线用线性模型给出的周期与阻尼比，幅值、相位与偏置按黑线拟合。(a) 5.5 mm/s，(b) 8.8 mm/s。
+- 要点：线性模型不经调整给出的周期 6.60 s、阻尼比 0.226，与 28 刀平均响应的 6.85 s、0.24 相差 3.7 % 与 5.6 %（8.8 mm/s 时约 8 %）；单次运行（14 刀）的阻尼比误差最大约 20 %。
+
+### 3.33 切割中的闭环：逐刀重放
+
+<a href="experiments/cutting_force/fig_incut_replay.png"><img src="experiments/cutting_force/fig_incut_replay.png" width="640" alt="逐刀重放"></a>
+
+- 报告：[切割力扰动与抗扰定点保持 §12.4](experiments/cutting_force/README.md#124-与-gazebo-记录的对照) · [PDF](experiments/cutting_force/fig_incut_replay.pdf)
+- 说明：(a)–(c) 同一个停靠站的刀尖沿墙偏移，比例保持、扰动观测器、扰动观测器加前馈；黑线为 Gazebo 真值，蓝线为离线重放（规划、时间表、控制律与运行时相同，材料不均匀性用同一个种子）。(d) 全部横槽的均方根，斜线柱为改正时序之前的模型。
+- 要点：六个配置的均方根相差约 10 % 以内；逐刀峰值仍有高估，前馈工况最多（约三成），没有解决。耦合使峰值变小，第一版离线预测偏低来自切入假设。
+
+### 3.34 全部整墙运行的沿墙误差：底盘与刀尖
+
+<a href="experiments/along_wall_accuracy/fig_pooled_accuracy.png"><img src="experiments/along_wall_accuracy/fig_pooled_accuracy.png" width="640" alt="合并后的沿墙误差"></a>
+
+- 报告：[多站沿墙精度 §4.8](experiments/along_wall_accuracy/README.md#48-合并仓库中的整墙运行更正刀尖误差的口径) · [PDF](experiments/along_wall_accuracy/fig_pooled_accuracy.pdf)
+- 说明：合并仓库中同一份示例任务的整墙运行。(a) 每个标记一次运行，朱红方块为 11 站中最大的到站误差（底盘，补偿前），蓝点为最大的刀尖沿墙误差（补偿后），对数横轴；(b) 竖切段上刀尖误差的真值（横轴）与推算值（纵轴），蓝点计入沿墙与朝向两项残差，橙菱形只计沿墙残差。
+- 要点：看得到标记时，沿墙与朝向的估计误差在刀尖处大部分抵消，刀尖误差比底盘误差小得多：标记位置准确时中位数 0.34 mm 对 1.40 mm（n = 53），当前默认（在线估计标记地图）0.81 mm 对 1.76 mm（n = 4）。(b) 说明只用沿墙残差推算不出刀尖误差，此前报告中的口径因此更正。
 
 ## 四、系统
 
@@ -476,7 +540,7 @@
 
 - 报告：[系统层现代化 §4.2](experiments/system_modernization/README.md) · [PDF](experiments/system_modernization/fig_nav_metrics.pdf)
 - 说明：横轴为导航目标点，(a) 用时、(b) 路径长度、(c) 最小离障间隙、(d) 加加速度均方根；柱高为 3 圈均值，误差棒为标准差，缺柱表示没有到达。
-- 要点：Smac 2D + MPPI 18 / 18 到达（DWB 15 / 18），最小间隙 183 mm（DWB 5 mm），控制器 CPU 9.7 %（DWB 45.5 %），代价是路径略长。
+- 要点：Smac 2D + MPPI 18 / 18 到达；DWB 15 / 18，没有到达的 3 次是同一个目标 G1 在三圈中各失败一次。最小间隙 183 mm（DWB 5 mm），控制器 CPU 9.7 %（DWB 45.5 %），代价是路径略长。
 
 ### 4.4 定位漂移
 
@@ -526,6 +590,22 @@
 - 说明：底盘真值最大漂移，空心方块为比例保持，实心圆点为扰动观测器，细线连接同一种子。(a) 单站任务的扫描与切割；(b) 独立精对位到位后 8 s；(c) 示教零位，里程计取 `/wheel/odom`；(d) 同 (c)，但里程计取 10 Hz 的 `/odom`。
 - 要点：50 Hz 的轮式里程计上扰动观测器不比比例保持差；10 Hz 的融合里程计上出现 21–30 mm 的极限环。
 
+### 4.10 里程计变慢时的定点保持
+
+<a href="experiments/execution_issues/fig_hold_interval.png"><img src="experiments/execution_issues/fig_hold_interval.png" width="640" alt="里程计变慢时的定点保持"></a>
+
+- 报告：[执行层遗留问题的排查 §6.7](experiments/execution_issues/README.md#67-按实际间隔推进的观测器) · [PDF](experiments/execution_issues/fig_hold_interval.pdf)
+- 说明：(a) 偏航轴闭环一步映射的谱半径随里程计间隔的变化，大于 1 即发散；(b) 稳态切割载荷（1 s 起加载，9 s 起撤除）下的刀尖沿墙位移，5 s 起里程计由 50 Hz 变为 10 Hz。点划线为每帧推进一个设计周期，虚线为退回比例控制，实线为按实际间隔推进。离线计算。
+- 要点：每帧只推进一个周期时间隔 80 ms 起发散，即 4.9 (d) 的极限环；退回比例控制不发散，但带力时刀尖移开约 78 mm；按实际间隔推进到 200 ms 都稳定，稳态位移为 0，代价是撤除载荷时的峰值由 8 mm（50 Hz）增到 14 mm（10 Hz）。
+
+### 4.11 从墙面任务到开槽的流程
+
+<a href="report/fig_pipeline.png"><img src="report/fig_pipeline.png" width="640" alt="从墙面任务到开槽的流程"></a>
+
+- 报告：[技术报告 §2](report/README.md) · [PDF](report/fig_pipeline.pdf)
+- 说明：蓝底为离线规划，橙底为行为树执行的步骤，后三步对每个停靠站重复；下方为各步所用的状态估计与控制。
+- 要点：槽线与停靠站在出发前算好，执行时不改路径，只按实测的底盘偏差平移刀尖轨迹。
+
 ## 五、验证
 
 ### 5.1 时间模型：预测与实测
@@ -549,8 +629,16 @@
 <a href="report/fig_summary.png"><img src="report/fig_summary.png" width="640" alt="结果汇总"></a>
 
 - 报告：[技术报告](report/README.md) · [PDF](report/fig_summary.pdf)
-- 说明：(a) 精对位配对实验（与 1.5 同一数据的子集）；(b) 多站执行每次运行的到站沿墙误差，均值 ± 站间标准差，右列为均值；(c) 两种时间模型在 55 个样本外停靠站上的预测与实测；(d) 真实里程计下各沿墙精度配置的最大到站沿墙误差，每个标记一次运行，右列为两次运行的均值（对数横轴）；(e) 带切割力的整墙试验中各定点保持方式的横槽刀尖偏移，实心为峰值、空心为均方根（对数纵轴）；(f) 逐点执行、连续轨迹、烧结砖限速进给三种时间模型下 400 面随机墙的平均预测节省，误差棒为 95 % 置信区间。
-- 要点：同一份 11 站规划上，以标记为墙面原点后每次运行的常值沿墙偏差由 +0.65 / +1.26 mm 降到 −0.18 / +0.24 mm；标记地图加横移比例估计把最大沿墙误差由 24.7 mm 降到 1.5 mm；带力切割时比例保持的横槽偏移 81–85 mm，扰动观测器加前馈 5.0–6.2 mm；联合规划的预测节省随执行方式由 3.5 % 变为 1.2 % 与 2.3 %，停靠站合并的收益在带力切割时降到 3.3 %。
+- 说明：(a) 理想里程计下的精对位配对实验（与 1.5 同一数据，没有画强白光；最右两组为 2 px / 2 cm 与 5 px / 5 cm 的传感器噪声）；(b) 多站执行每次运行的到站误差（底盘，补偿前），均值 ± 站间标准差，右列为均值；(c) 两种时间模型在 55 个样本外停靠站上的预测与实测；(d) 编码器里程计下各沿墙精度配置的最大到站误差（底盘，补偿前），每个标记一次运行，右列为均值，最后一行为当前默认配置（4 次运行，其余各 2 次；对数横轴）；(e) 带切割力的整墙试验中各定点保持方式的横槽刀尖偏移，实心为峰值、空心为均方根（对数纵轴）；(f) 停靠站 DP 与联合规划相对“最少停靠站的集合覆盖加单向扫掠”的平均预测节省：154 面非承重墙，逐点执行、连续轨迹、烧结砖限速进给三种时间模型，误差棒为 95 % 置信区间。
+- 要点：多数条件下第二版的对位误差为 0.5–1.0 mm，但 5 px / 5 cm 噪声下几乎没有改善（3.2 对 3.8 mm）；同一份 11 站规划上，以标记为墙面原点后每次运行的常值沿墙偏差由 +0.65 / +1.26 mm 降到 −0.18 / +0.24 mm；标记地图加横移比例估计把最大到站误差由 24.7 mm 降到 1.5 mm，两者都在线估计时为 1.6–2.5 mm；带力切割时比例保持的横槽偏移 81–85 mm，扰动观测器加前馈 5.0–6.2 mm；联合规划相对集合覆盖加扫掠的预测节省随执行方式为 5.2 %（逐点）、1.8 %（连续，50 mm/s）与 3.5 %（带力切割，5.5 mm/s），规则路线加停靠站 DP 为 1.8 %、0.6 % 与 1.2 %。
+
+### 5.4 完整任务的演示动画
+
+<a href="experiments/demo/slot_demo.gif"><img src="experiments/demo/slot_demo.gif" width="560" alt="多站开槽演示"></a>
+
+- 报告：[开槽可视化与演示](experiments/demo/README.md) · [MP4](experiments/demo/slot_demo.mp4)；静帧：[导航](experiments/demo/demo_nav.png)、[精对位](experiments/demo/demo_align.png)、[切割](experiments/demo/demo_cut.png)
+- 说明：示例任务的一次 Gazebo 执行，按阶段加速（导航与切割 10 倍，精对位 4 倍）。上为演示相机；下在导航阶段为栅格地图与真值底盘轨迹，之后为墙面立面图：规划槽线、停靠站窗口与真值刀尖轨迹。
+- 要点：11 站各站耗时之和 162.6 s，时间模型预测 160.9 s；空切（刀尖停在墙前 1 cm）。录制时标记地图按已知值使用、定点保持为比例控制，之后的默认配置没有重录。
 
 ## 术语表
 
@@ -561,8 +649,8 @@
 | A/C outlet | 空调插座 |
 | all 8 failed | 8 次全部失败 |
 | along-wall error | 沿墙误差 |
-| along-wall error on arrival / arrival error | 到站沿墙误差 / 到站误差 |
-| along-wall estimate | 沿墙位置估计 |
+| along-wall error on arrival / arrival error | 到站误差（底盘真值相对站点目标的沿墙偏差，补偿前） |
+| along-wall estimate / along-wall estimate error | 沿墙位置估计 / 沿墙估计误差（估计减真值） |
 | AMCL (map frame) | AMCL 定位（map 系） |
 | anti-windup / back-calculation | 抗积分饱和 / 反算式 |
 | AprilTag + LiDAR EKF | AprilTag + 激光 EKF（本版精对位） |
@@ -574,6 +662,7 @@
 | arm: reposition, plunge, retract, rotate | 机械臂：换位、下刀、退刀、转刀（不切割的运动） |
 | axis-aligned | 横平竖直 |
 | base drift | 底盘漂移（机械臂运动期间） |
+| base on arrival, before compensation | 到站误差（底盘，补偿前） |
 | base move to station | 底盘横移到站 |
 | baseline | 基线 |
 | bay window / beam / column / door / pier / window | 飘窗 / 梁 / 柱 / 门 / 窄墙垛 / 窗 |
@@ -593,6 +682,7 @@
 | convergence test | 收敛判据 |
 | cool light / strong light | 冷白光 / 强白光 |
 | corner pixel noise | 角点像素噪声 |
+| critical line | 临界线（圆判据要求频率特性在其右侧） |
 | cross-track deviation | 切割段内横向偏差 |
 | CutStation time | `CutStation` 技能耗时 |
 | cutting / dry cut | 切割 / 空切 |
@@ -614,6 +704,7 @@
 | feed rate | 进给速度（刀尖沿槽线的速度） |
 | feedforward | 前馈 |
 | final position error / final yaw (heading) error | 最终位置误差 / 最终偏航（朝向）误差 |
+| fast mode / slow mode | 切割中闭环的快模态（6–15 Hz）/ 慢模态（0.1–0.3 Hz） |
 | fine alignment | 精对位 |
 | first-version planner | 第一版规划器（Python 原型） |
 | focal-length error / principal point error | 焦距误差 / 主点误差 |
@@ -634,6 +725,7 @@
 | hold (station hold) | 定点保持 |
 | hybrid (2.5D) | 2.5D 混合视觉伺服 |
 | image u / v | 像面坐标 u / v |
+| in the cut / out of the wall | 切割中 / 刀具不在墙内 |
 | intermittent occlusion / static occlusion | 间歇遮挡 / 全程遮挡 |
 | jerk ramp time | 加加速度上升时间（加速度从 0 升到上限的时间） |
 | jerk RMS | 加加速度均方根 |
@@ -649,7 +741,9 @@
 | marker side length | 标记边长 |
 | mean bias | 平均偏差 |
 | min. clearance | 最小离障间隙 |
+| minimum set cover | 最小集合覆盖（已发表的停靠站划分方法） |
 | multi-marker map | 多标记地图 |
+| negotiated (routing) | 协商式布线（逐条规划失败后，多条槽反复让出冲突位置） |
 | no marker update | 该周期无标记更新 |
 | no room for bend | 弯管放不下（两弯之间的直段过短） |
 | nominal / nominal model | 名义条件 / 标称模型 |
@@ -667,6 +761,7 @@
 | plunge / feed | 下刀 / 进给 |
 | power panel | 配电箱 |
 | predicted / measured | 预测 / 实测 |
+| proven infeasible / unknown | 已证明无解 / 未知（没有找到方案，也没有证明无解） |
 | range noise | 激光测距噪声 |
 | rapid speed / rapid accel. | 空行程速度 / 加速度 |
 | re-alignment | 重新对位 |
@@ -681,7 +776,9 @@
 | saturated law | 饱和控制律 |
 | saving | 节省 |
 | scene | 场景（一面随机墙及其任务） |
+| segment-aware DP | 分段感知的 DP 划分（代价计入机械臂点数） |
 | sensitivity / sensitivity peak | 灵敏度函数 / 灵敏度峰值 |
+| sequential (Seq.) | 逐条规划 |
 | sensor noise | 传感器噪声 |
 | simulation time | 仿真时间 |
 | single-frame std. dev. | 单帧测量标准差 |
@@ -703,7 +800,7 @@
 | time per station | 每站耗时 |
 | tipping margin | 倾覆裕度 |
 | tool tip | 刀尖 |
-| tool-tip along-wall error | 刀尖沿墙误差 |
+| tool-tip along-wall error / tool tip, after compensation | 刀尖沿墙误差（补偿后） |
 | tool-tip compliance | 刀尖柔度（单位切削力引起的刀尖偏移） |
 | tool-tip deviation | 刀尖偏移 |
 | tool-tip path error | 刀尖轨迹误差 |
@@ -730,22 +827,27 @@
 |---|---|
 | 1.1、1.5–1.7 | `python3 docs/experiments/alignment_robustness/make_report.py` |
 | 1.2–1.4 | `python3 docs/experiments/fine_alignment/analysis.py` |
+| 1.13 | `python3 docs/experiments/fine_alignment/absolute_stability.py` |
 | 1.8–1.12 | `cd docs/experiments/ibvs_vs_pbvs && python3 run_experiments.py --plot-only` |
 | 2.1–2.2 | `cd src/path_planning && python3 wall_cutting_planner.py` |
 | 2.3–2.4 | `cd src/path_planning && python3 improved_astar.py` |
 | 2.5 | `python3 src/scr_planner/scripts/wall_benchmark.py --plot-only` |
 | 2.8–2.10 | `python3 src/scr_planner/scripts/room_planning_report.py`（见 [复现](experiments/room_planning/README.md#复现)） |
 | 2.6–2.7 | `python3 src/scr_planner/scripts/task_planning_report.py <data> <out> --time-model=<预设>`（见 [复现](experiments/task_planning/README.md#复现)） |
+| 2.11–2.13 | `python3 src/scr_planner/scripts/two_stage_report.py` |
 | 3.2 | `python3 src/scr_planner/scripts/plot_station_order.py <基线运行> <优化运行> <results.csv> <out.png>` |
 | 3.3–3.6 | `python3 docs/experiments/along_wall_accuracy/make_report.py` |
 | 3.7–3.11 | `python3 docs/experiments/arm_trajectory/make_report.py`（3.8 的数据由 `extract_profile.py` 从数据包导出，已提交；3.11 另需 `benchmark/data/`，见 [复现](experiments/arm_trajectory/README.md#8-复现)） |
 | 3.12–3.19 | `python3 docs/experiments/cutting_force/analysis.py` |
 | 3.20–3.22 | `python3 docs/experiments/cutting_force/gazebo_analysis.py` |
-| 4.1、5.3 | `python3 docs/report/make_figures.py` |
+| 3.31–3.33 | `python3 docs/experiments/cutting_force/incut.py`（重放整面墙约 25 min；`--only figures` 只作图） |
+| 3.34 | `python3 docs/experiments/along_wall_accuracy/pooled_accuracy.py` |
+| 4.1、4.11、5.3 | `python3 docs/report/make_figures.py` |
 | 3.29–3.30 | `python3 docs/experiments/tag_map_estimation/gazebo_validation.py` |
 | 3.23–3.28 | `python3 docs/experiments/tag_map_estimation/make_figures.py`（见 [复现](experiments/tag_map_estimation/README.md#11-复现)） |
-| 4.5–4.8 | `docs/experiments/execution_issues/` 下的 `analyze_nav.py`、`analyze_pause.py`、`analyze_odom.py`、`analyze_dob.py`；4.9 为 `analyze_hold_paths.py` |
+| 4.5–4.8 | `docs/experiments/execution_issues/` 下的 `analyze_nav.py`、`analyze_pause.py`、`analyze_odom.py`、`analyze_dob.py`；4.9 为 `analyze_hold_paths.py`，4.10 为 `hold_interval.py` |
 | 4.2–4.4 | `python3 docs/experiments/system_modernization/make_report.py` |
 | 5.1–5.2 | `python3 docs/experiments/plan_validation/make_report.py` |
+| 5.4 | `docs/experiments/demo/make_slot_demo.py`（需要相机帧，见 [复现](experiments/demo/README.md)） |
 
 2.5 与 2.6–2.7 需要先 `colcon build --packages-select scr_planner`（C++ 规划器）。3.1 的原始刀尖轨迹未提交，不能重新生成。

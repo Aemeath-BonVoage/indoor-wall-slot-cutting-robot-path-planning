@@ -55,7 +55,7 @@
 
 **驱动上限**（`force`）：驱动力与力矩默认各自限幅，`max_accel`（5 m/s²）与 `max_ang_accel`（10 rad/s²）乘以质量、转动惯量，对应启动参数 `base_max_accel`、`base_max_ang_accel`。给出 `drive_mu`（启动参数 `base_friction_mu`）时改为共用一个轮地摩擦限制 `|F| + |M_z| / l ≤ μ·M·g`（`l` 为接地点到底盘中心的距离），上面两项不起作用；做带切割力的运行时应与定点保持的 `hold.friction_mu` 取同一个值。
 
-**底盘实际速度的来源**（`velocity_source`，默认 `pose`）：由相邻物理步的 base_link 位姿差分并低通（5 ms）得到，而不是 Gazebo 的连杆速度。Gazebo 中底盘有一部分转动（零速度指令下约 0.08°/s）只出现在位姿里、不出现在连杆速度里，用连杆速度做速度闭环时这部分转动不受控制，编码器与陀螺也测不到。`wheels` 的接触滑移同样用这一速度计算。`link` 恢复早期插件的做法。
+**底盘实际速度的来源**（`velocity_source`，默认 `pose`）：由相邻物理步的 base_link 位姿差分并低通（5 ms）得到，而不是 Gazebo 的连杆速度。Gazebo 中底盘有一部分转动（零速度指令下约 0.08°/s）只出现在位姿里、不出现在连杆速度里，用连杆速度做速度闭环时这部分转动不受控制，编码器与陀螺也测不到。`wheels` 的接触滑移同样用这一速度计算。`link` 恢复早期插件的做法。`gazebo.launch.py` 的启动参数 `base_params`（`"键=值;键=值"`）可以改写这里的任意硬件参数，用于对照试验，例如 `base_params:="velocity_source=link"`。
 
 **模拟陀螺**：硬件接口同时按 `imu_rate`（默认 100 Hz）在 `/imu` 发布 `sensor_msgs/Imu`，角速度取同一个位姿差分角速度，加白噪声 `gyro_noise`（0.001 rad/s）与零偏 `gyro_bias`（5 × 10⁻⁵ rad/s，随机符号）；不提供姿态与加速度（协方差 −1）。这是仿真专用的传感器模型，真机上由 IMU 驱动发布同一话题。
 
