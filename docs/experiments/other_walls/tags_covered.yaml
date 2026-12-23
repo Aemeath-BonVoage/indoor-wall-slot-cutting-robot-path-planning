@@ -1,0 +1,14 @@
+# 铺满作业范围的标记地图（room.world 中 ID 6、0、2、4、7、8，间距 0.6 m；u 相对参考标记 ID 0，
+# 面向墙面向右为正）。六面新墙的停靠站离最近的标记不超过 0.42 m，见 README 第 6 节
+tag_map:
+  family: tag36h11
+  size: 0.1
+  reference_id: 0
+  sigma_position: 0.002
+  tags:
+  - {id: 6, u: -0.6, v: 0.7}
+  - {id: 0, u: 0.0, v: 0.7}
+  - {id: 2, u: 0.6, v: 0.7}
+  - {id: 4, u: 1.2, v: 0.7}
+  - {id: 7, u: 1.8, v: 0.7}
+  - {id: 8, u: 2.4, v: 0.7}

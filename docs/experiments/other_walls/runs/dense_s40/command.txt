@@ -1,0 +1,2 @@
+ros2 launch scr_bringup sim_nav.launch.py gui:=false rviz:=false odom_seed:=40
+ros2 run scr_planner execute_slot_plan.py docs/experiments/other_walls/plans/dense.yaml docs/experiments/other_walls/runs/dense_s40 --dry-run-gap=0.01

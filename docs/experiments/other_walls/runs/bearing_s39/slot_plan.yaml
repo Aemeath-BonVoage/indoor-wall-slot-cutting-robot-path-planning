@@ -1,0 +1,288 @@
+status: success
+frame_id: map
+wall:
+  left_end:
+  - 9.925
+  - -3.925
+  right_end:
+  - 5.075
+  - -3.925
+  length: 4.85
+  load_bearing: true
+slot_spec:
+  depth: 0.035
+  width: 0.035
+  bend_radius: 0.12
+routes: joint
+slots:
+- label: 已有插座→电视柜插座
+  status: success
+  circuit: strong
+  planner:
+    turns: 0
+    cost: 35.57142857142858
+    expansions: 6
+    time_ms: 0.031058
+  length: 0.25
+  cut_path:
+  - - 3.705
+    - 0.305
+  - - 3.705
+    - 0.555
+  conduit_display:
+  - - 3.705
+    - 0.305
+  - - 3.705
+    - 0.555
+- label: 已有插座→电视柜插座
+  status: success
+  circuit: strong
+  planner:
+    turns: 0
+    cost: 35.57142857142858
+    expansions: 6
+    time_ms: 0.025885
+  length: 0.25
+  cut_path:
+  - - 1.895
+    - 0.305
+  - - 1.895
+    - 0.555
+  conduit_display:
+  - - 1.895
+    - 0.305
+  - - 1.895
+    - 0.555
+- label: 已有插座→电视柜插座
+  status: success
+  circuit: strong
+  planner:
+    turns: 0
+    cost: 35.57142857142858
+    expansions: 6
+    time_ms: 0.0227
+  length: 0.25
+  cut_path:
+  - - 0.455
+    - 0.305
+  - - 0.455
+    - 0.555
+  conduit_display:
+  - - 0.455
+    - 0.305
+  - - 0.455
+    - 0.555
+- label: 已有插座→床头插座
+  status: success
+  circuit: strong
+  planner:
+    turns: 0
+    cost: 53.626984126984134
+    expansions: 18
+    time_ms: 0.021776
+  length: 0.38
+  cut_path:
+  - - 3.315
+    - 0.305
+  - - 3.315
+    - 0.685
+  conduit_display:
+  - - 3.315
+    - 0.305
+  - - 3.315
+    - 0.685
+length: 1.13
+unreachable_length: 0.0
+unreachable: []
+partition: dp
+order: sweep
+start_u: 1.505
+prediction:
+  stations: 4
+  points: 16
+  travel_m: 4.1102
+  t_move: 58.8
+  t_cut: 30.6
+  t_total: 89.4
+robot:
+  standoff: 0.7
+  reach_band:
+  - 0.2693
+  - 0.7993
+  window_width: 0.12
+  x_cut: 0.5756
+  x_retract: 0.52
+  tool_offset: 0.1594
+stations:
+- index: 0
+  u_c: 0.5249
+  window:
+  - 0.455
+  - 0.455
+  pose:
+    x: 9.4002
+    y: -3.225
+    yaw: -1.5708
+  cut_length: 0.25
+  pieces:
+  - - - 0.455
+      - 0.305
+    - - 0.455
+      - 0.555
+  points:
+  - x: 0.52
+    y: 0.06985
+    z: 0.2025
+    rotation: 0.0
+  - x: 0.5756
+    y: 0.06985
+    z: 0.2025
+    rotation: 0.0
+  - x: 0.5756
+    y: 0.06985
+    z: 0.4525
+    rotation: 0.0
+  - x: 0.52
+    y: 0.06985
+    z: 0.4525
+    rotation: 0.0
+  motion:
+    duration: 2.0
+    return_home: false
+- index: 1
+  u_c: 1.8449
+  window:
+  - 1.895
+  - 1.895
+  pose:
+    x: 8.0801
+    y: -3.225
+    yaw: -1.5708
+  cut_length: 0.25
+  pieces:
+  - - - 1.895
+      - 0.305
+    - - 1.895
+      - 0.555
+  points:
+  - x: 0.52
+    y: -0.05015
+    z: 0.2025
+    rotation: 0.0
+  - x: 0.5756
+    y: -0.05015
+    z: 0.2025
+    rotation: 0.0
+  - x: 0.5756
+    y: -0.05015
+    z: 0.4525
+    rotation: 0.0
+  - x: 0.52
+    y: -0.05015
+    z: 0.4525
+    rotation: 0.0
+  motion:
+    duration: 2.0
+    return_home: false
+- index: 2
+  u_c: 3.2649
+  window:
+  - 3.315
+  - 3.315
+  pose:
+    x: 6.6601
+    y: -3.225
+    yaw: -1.5708
+  cut_length: 0.38
+  pieces:
+  - - - 3.315
+      - 0.305
+    - - 3.315
+      - 0.685
+  points:
+  - x: 0.52
+    y: -0.05015
+    z: 0.2025
+    rotation: 0.0
+  - x: 0.5756
+    y: -0.05015
+    z: 0.2025
+    rotation: 0.0
+  - x: 0.5756
+    y: -0.05015
+    z: 0.5825
+    rotation: 0.0
+  - x: 0.52
+    y: -0.05015
+    z: 0.5825
+    rotation: 0.0
+  motion:
+    duration: 2.0
+    return_home: false
+- index: 3
+  u_c: 3.6549
+  window:
+  - 3.705
+  - 3.705
+  pose:
+    x: 6.2701
+    y: -3.225
+    yaw: -1.5708
+  cut_length: 0.25
+  pieces:
+  - - - 3.705
+      - 0.305
+    - - 3.705
+      - 0.555
+  points:
+  - x: 0.52
+    y: -0.05015
+    z: 0.2025
+    rotation: 0.0
+  - x: 0.5756
+    y: -0.05015
+    z: 0.2025
+    rotation: 0.0
+  - x: 0.5756
+    y: -0.05015
+    z: 0.4525
+    rotation: 0.0
+  - x: 0.52
+    y: -0.05015
+    z: 0.4525
+    rotation: 0.0
+  motion:
+    duration: 2.0
+    return_home: false
+obstacles:
+- kind: beam
+  label: 梁
+  u: 0.0
+  v: 2.35
+  w: 4.85
+  h: 0.45
+- kind: box
+  label: 黄色定位标记
+  u: 1.48
+  v: 0.57
+  w: 0.05
+  h: 0.05
+- kind: box
+  label: AprilTag 0
+  u: 1.44
+  v: 0.64
+  w: 0.12
+  h: 0.12
+- kind: box
+  label: AprilTag 2
+  u: 2.04
+  v: 0.64
+  w: 0.12
+  h: 0.12
+- kind: box
+  label: AprilTag 4
+  u: 2.64
+  v: 0.64
+  w: 0.12
+  h: 0.12
+marker_u: 1.505

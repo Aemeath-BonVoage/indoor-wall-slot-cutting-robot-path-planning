@@ -4,10 +4,12 @@
 
   python3 run_validation.py <规划文件> <结果目录> --seed 1 [--bag <目录>]
       [--fixtures <墙面任务.yaml>] [--camera <帧目录> --presets oblique overview --rate 2]
+      [--launch-arg KEY:=VALUE ...]
 
 - 仿真、规划之外的设置全部取默认值（精对位参数、行为树、空切间隙 10 mm、残差补偿），
   与沿墙精度实验的默认配置相同；打滑过程的随机种子由 --seed 给出（odom_seed）。
 - --bag：同时录制 rosbag2（仓库之外），话题见 BAG_TOPICS；
+- --launch-arg：追加启动参数（可重复），例如另一份精对位参数文件 alignment_params:=<文件>；
 - --fixtures：执行前在墙面生成线盒 / 开关等外观实体（无碰撞体，scr_viz spawn_wall_fixtures）；
 - 启动看门狗：Nav2 组件偶尔加载超时（load_node 无响应），行为树执行器等不到依赖而退出；
   这时整次重跑（--retries），失败记录写入 startup_failures.txt；
@@ -173,6 +175,8 @@ def main():
     ap.add_argument('--startup-timeout', type=float, default=240.0,
                     help='记录器启动后多久仍无任务反馈即判为启动失败（墙钟秒）')
     ap.add_argument('--retries', type=int, default=2, help='启动失败时的重跑次数')
+    ap.add_argument('--launch-arg', action='append', default=[], metavar='KEY:=VALUE',
+                    help='追加到 ros2 launch 的参数（可重复）')
     args = ap.parse_args()
     plan = os.path.abspath(os.path.expanduser(args.plan))
     out = os.path.abspath(os.path.expanduser(args.out))
@@ -180,7 +184,7 @@ def main():
     env = isolated_env()
 
     launch = ['ros2', 'launch', 'scr_bringup', 'sim_nav.launch.py', 'gui:=false', 'rviz:=false',
-              f'odom_seed:={args.seed}']
+              f'odom_seed:={args.seed}', *args.launch_arg]
     rec = ['ros2', 'run', 'scr_planner', 'execute_slot_plan.py', plan, out, '--dry-run-gap=0.01']
     fix = (['ros2', 'run', 'scr_viz', 'spawn_wall_fixtures',
             os.path.abspath(os.path.expanduser(args.fixtures)), '--spawn']
