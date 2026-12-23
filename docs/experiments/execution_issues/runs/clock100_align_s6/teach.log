@@ -1,0 +1,15 @@
+[INFO] [1797991675.289396305] [cartesian_cutting_controller]: 等待action服务器...
+[INFO] [1797991675.290116198] [cartesian_cutting_controller]: 已连接到action服务器
+[INFO] [1797991675.291947790] [cartesian_cutting_controller]: 笛卡尔空间工作范围（相对于base_link）:
+[INFO] [1797991675.292317933] [cartesian_cutting_controller]:   X: [0.5168, 0.5818] m
+[INFO] [1797991675.292541546] [cartesian_cutting_controller]:   Y: [-0.0601, 0.0799] m
+[INFO] [1797991675.292768133] [cartesian_cutting_controller]:   Z: [0.1568, 0.7068] m
+[INFO] [1797991675.302150576] [trajectory_visualizer]: 轨迹可视化器已初始化（Gazebo模式）
+[INFO] [1797991675.314106007] [base_hold]: 定点保持控制律：dob
+[INFO] [1797991675.362659658] [navigation_cutting_task]: 标记地图在线估计已开启：地图位置作为先验
+[INFO] [1797991675.364129169] [navigation_cutting_task]: 标记地图 install/scr_arm_controller/share/scr_arm_controller/config/tag_map.yaml：3 个标记，最大间距 0.60 m，位置误差 σ = 2.0 mm
+[INFO] [1797991675.390023716] [navigation_cutting_task]: 切割任务技能库已初始化
+[INFO] [1797991675.809152376] [navigation_cutting_task]: 机械臂移至接近位姿 joint1=-0.15 m, joint3=+0.020 m（缩回）
+[INFO] [1797991675.809729242] [cartesian_cutting_controller]: 发送目标: [-0.15, 0.0, 0.02, 0.0]
+[INFO] [1797991677.913156895] [cartesian_cutting_controller]: 轨迹计时: 时长 2.000 s，发送→接受 4 ms 墙钟 / 10 ms 仿真，接受→结果 2.098 s 墙钟 / 2.040 s 仿真，额外 +0.050 s 仿真 (发送 99.100，结果 101.150)
+[INFO] [1797991716.564825647] [navigation_cutting_task]: 零位偏置：法向 -0.079 mm、沿墙 +0.217 mm、朝向 +0.0140°（597 个样本，标准误 0.066 mm / 0.0053°）→ docs/experiments/execution_issues/runs/clock100_align_s6/taught.yaml

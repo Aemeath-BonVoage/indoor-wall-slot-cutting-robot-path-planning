@@ -5,11 +5,13 @@
   python3 docs/experiments/fine_alignment/committed_checks.py
 
 1. 墙面闭环的实际控制周期：各次整墙运行的 ekf_trace.csv（每个控制周期一行，t 为仿真时间）在
-   同一阶段内相邻两行的间隔，以及精对位对比实验 traces.csv 的间隔 → loop_period.csv。这些运行
-   的 /clock 为 10 Hz，间隔都是 0.1 s 的整数倍；不是整数倍的间隔（例如 /clock 为 100 Hz 时的
-   50–60 ms）记入 other，不会被算成 100 ms；
-2. 编码器里程计下的精对位误差：execution_issues/runs/hold_align_*/align_trials.csv（独立精对位，
-   3 个种子 × 4 个起点 × 2 种保持律）→ encoder_odometry.csv。
+   同一阶段内相邻两行的间隔，以及精对位对比实验 traces.csv 的间隔。/clock 为 10 Hz 的运行间隔
+   都是 0.1 s 的整数倍 → loop_period.csv；/clock 改为 100 Hz 之后的运行（按数据区分：两成以上的
+   间隔不是 0.1 s 的整数倍）另列分位数 → loop_period_clock100.csv，其中人为加重负载的短任务单独
+   一行；这组短任务中 /clock 为 10 Hz 的那一版不是整墙运行，两张表都不计；
+2. 编码器里程计下的精对位误差：execution_issues/runs/ 中 hold_align_*（/clock 10 Hz，3 个种子 ×
+   4 个起点 × 2 种保持律）与 clock100_align_s*（/clock 100 Hz，另外 3 个种子 × 同样 4 个起点，
+   扰动观测器保持）的 align_trials.csv → encoder_odometry.csv。
 """
 import collections
 import csv
@@ -45,23 +47,32 @@ def period(dt):
     return k if abs(dt - k) < 0.005 else None
 
 
+def intervals(path):
+    """一次整墙运行中，同一段闭环内相邻两个控制周期的间隔（s）."""
+    r = read(path)
+    dt = [float(b['t']) - float(a['t']) for a, b in zip(r[:-1], r[1:])
+          if a['phase'] == b['phase']]
+    return [x for x in dt if x < 0.6]                           # 更长的间隔是两段闭环之间
+
+
 def loop_period():
     rows, total = [], collections.Counter()
     files = sorted(glob.glob(os.path.join(EXPERIMENTS, '**', 'ekf_trace.csv*'), recursive=True))
-    topics = collections.defaultdict(list)
+    topics, fast = collections.defaultdict(list), collections.defaultdict(list)
     for f in files:
-        topics[os.path.relpath(f, EXPERIMENTS).split(os.sep)[0]].append(f)
-    for topic, paths in sorted(topics.items()):
-        n = collections.Counter()
-        for f in paths:
-            r = read(f)
-            for a, b in zip(r[:-1], r[1:]):
-                dt = float(b['t']) - float(a['t'])
-                if a['phase'] == b['phase'] and dt < 0.6:       # 更长的间隔是两段闭环之间
-                    n[period(dt)] += 1
+        dt = intervals(f)
+        if not dt:                                              # 一站都没有完成的启动
+            continue
+        parts = os.path.relpath(f, EXPERIMENTS).split(os.sep)
+        if sum(period(x) is None for x in dt) > 0.2 * len(dt):  # /clock 为 100 Hz
+            fast[parts[0] + (' (extra load)' if 'intake' in parts else '')].append(dt)
+        elif 'intake' not in parts:
+            topics[parts[0]].append(dt)
+    for topic, runs in sorted(topics.items()):
+        n = collections.Counter(period(x) for dt in runs for x in dt)
         total.update(n)
-        rows.append(row(topic, len(paths), n))
-    rows.append(row('all whole-wall runs', len(files), total))
+        rows.append(row(topic, len(runs), n))
+    rows.append(row('all whole-wall runs', sum(map(len, topics.values())), total))
     # 精对位对比实验的估计历程（单独的一组试验，rtf := 2.5）
     r, n = read(os.path.join(EXPERIMENTS, 'alignment_robustness', 'traces.csv')), \
         collections.Counter()
@@ -71,6 +82,16 @@ def loop_period():
     rows.append(row('alignment_robustness (traces.csv)', len({(x['condition'], x['trial'])
                                                               for x in r}), n))
     write('loop_period.csv', rows)
+    if fast:
+        write('loop_period_clock100.csv', [quantiles(k, v) for k, v in sorted(fast.items())])
+
+
+def quantiles(topic, runs):
+    x = 1e3 * np.concatenate(runs)
+    return dict(experiment=topic, runs=len(runs), intervals=len(x),
+                median_ms=round(float(np.median(x))),
+                p5_ms=round(float(np.percentile(x, 5))), p95_ms=round(float(np.percentile(x, 95))),
+                max_ms=round(float(x.max())))
 
 
 def row(topic, runs, n):
@@ -82,14 +103,19 @@ def row(topic, runs, n):
 
 
 def encoder_odometry():
+    runs = os.path.join(EXPERIMENTS, 'execution_issues', 'runs')
     trials = []
-    for f in sorted(glob.glob(os.path.join(EXPERIMENTS, 'execution_issues', 'runs',
-                                           'hold_align_*', 'align_trials.csv'))):
+    for f in sorted(glob.glob(os.path.join(runs, 'hold_align_*', 'align_trials.csv'))):
         hold = os.path.basename(os.path.dirname(f)).split('_')[2]
         trials += [dict(x, hold=hold) for x in read(f)]
+    clock100 = [x for f in sorted(glob.glob(os.path.join(runs, 'clock100_align_s*',
+                                                         'align_trials.csv'))) for x in read(f)]
     rows = []
     for name, sel in (('p', [x for x in trials if x['hold'] == 'p']),
-                      ('dob', [x for x in trials if x['hold'] == 'dob']), ('both', trials)):
+                      ('dob', [x for x in trials if x['hold'] == 'dob']), ('both', trials),
+                      ('dob, clock 100 Hz', clock100)):
+        if not sel:
+            continue
         d, u, psi = (np.array([float(x[k]) for x in sel]) for k in (
             'normal_err_mm', 'lateral_err_mm', 'yaw_err_deg'))
         e = np.hypot(d, u)

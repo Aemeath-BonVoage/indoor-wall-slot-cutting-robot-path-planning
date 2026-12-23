@@ -127,7 +127,7 @@ ros2 launch scr_description display.launch.py
 - 底盘由 ros2_control 控制：`base_controller`（`scr_base_control/MecanumDriveController`）把 `/cmd_vel` 经逆运动学分配为四个轮的速度命令，并由四个轮的速度状态积分出轮式里程计 `/wheel/odom`；
 - 仿真硬件接口 `ScrMecanumBaseSystem` 用力 / 力矩驱动底盘，编码器读数由底盘实际运动加误差模型（每轮轮径误差、随机打滑、横移打滑 3 %、转向打滑 2 %）得到，同时以 100 Hz 在 `/imu` 发布模拟陀螺；
 - `robot_localization` 的 EKF 融合轮式里程计的 `(vx, vy)` 与陀螺的 `wz`，发布 `/odom` 与 `odom → base_link`，供 Nav2 与 AMCL 使用；
-- 技能服务器的局部闭环（精对位预测、站间横移、定点保持）使用 `/wheel/odom`，由 `sim_nav.launch.py` 自动设置。它由底盘控制器直接以 50 Hz 发布，延迟只有几毫秒。最初这样选还因为 EKF 输出在 mm/s 级的慢速运动下偏小（[系统层现代化报告](experiments/system_modernization/README.md#45-真实里程计下的精对位与多站执行) 4.5 节）、并且受 10 Hz 的 `/clock` 限制只有 10 Hz；这两点后来都已修正，但局部闭环没有改回 `/odom`，也没有在它上面重新验证。
+- 技能服务器的局部闭环（精对位预测、站间横移、定点保持）使用 `/wheel/odom`，由 `sim_nav.launch.py` 自动设置。它由底盘控制器直接以 50 Hz 发布，延迟只有几毫秒。最初这样选还因为 EKF 输出在 mm/s 级的慢速运动下偏小（[系统层现代化报告](experiments/system_modernization/README.md#45-真实里程计下的精对位与多站执行) 4.5 节）、并且受 10 Hz 的 `/clock` 限制只有 10 Hz；这两点后来都已修正，但局部闭环没有改回 `/odom`；在它上面只检查过一次独立精对位与示教（4 次对位全部到位，误差 0.4–0.6 mm；示教的 33 s 内底盘位移 0.03 mm、偏转 0.43°，轮式里程计上为 0.013 mm 与 0.001° 以内）。
 
 常用组合：
 
@@ -156,7 +156,7 @@ ros2 launch scr_bringup sim_nav.launch.py base_control:=plugin  # 早期配置�
 
 插件的话题：`cutting_force/engagement`（切深，`std_msgs/Float64`，执行器按轨迹时间表发布）、`cutting_force/expected_wrench`（执行器按名义模型预计的力旋量，用作前馈）、`cutting_force/test_wrench`（直接给定外力，用于阶跃试验）、`cutting_force/wrench`（实际施加的力旋量）。
 
-定点保持的控制律由节点 `/base_hold` 的参数 `hold.mode` 选择（参数文件中写在 `base_hold:` 或 `/**:` 一节下，写在 `task_skills:` 下不起作用）：`dob`（默认，扰动观测器）、`p`（比例保持）、`pi`、`pid`、`lqg`。除 `p` 外的控制律按 50 Hz 的里程计设计，里程计的实际周期偏离一半以上时（例如 10 Hz 的 `/odom`）自动退回比例控制并在日志中报错，周期恢复后切回；退回与切回时保留扰动估计，指令不跳变。另有 `hold.max_lin`、`hold.max_ang`、`hold.observer_bandwidth`、`hold.delay_steps`、`hold.feedforward_topic`、`hold.feedforward_gain`，以及 `hold.friction_mu`（默认 0 = 不用；大于 0 时三个轴的指令共用轮地摩擦限制，超出时按比例缩小）。
+定点保持的控制律由节点 `/base_hold` 的参数 `hold.mode` 选择（参数文件中写在 `base_hold:` 或 `/**:` 一节下，写在 `task_skills:` 下不起作用）：`dob`（默认，扰动观测器）、`p`（比例保持）、`pi`、`pid`、`lqg`。控制律按 50 Hz 的里程计设计；里程计变慢或丢帧时按时间戳之差一次推进多个周期并重新计算增益，间隔 200 ms 以内有效（`pid` 为 100 ms），更长的中断中扰动估计保持不变（[执行层排查](experiments/execution_issues/README.md) 6.7 节）。另有 `hold.max_lin`、`hold.max_ang`、`hold.observer_bandwidth`、`hold.delay_steps`、`hold.feedforward_topic`、`hold.feedforward_gain`，以及 `hold.friction_mu`（默认 0 = 不用；大于 0 时三个轴的指令共用轮地摩擦限制，超出时按比例缩小）。
 
 带切割力执行多站任务时用 [`arm_motion_cutting.yaml`](../src/scr_arm_controller/config/arm_motion_cutting.yaml)：进给由切割力模型给出上限（烧结砖 5.5 mm/s），定点保持为扰动观测器 + 前馈，并放宽保持限幅。比例保持在带力切割下会被推开数厘米，不要与 `cutting_force:=true` 一起使用。
 
@@ -362,7 +362,7 @@ ros2 launch scr_bringup sim_nav.launch.py gui:=false alignment_params:=/tmp/fine
 ros2 run scr_arm_controller navigation_cutting_task task_at_target.yaml
 ```
 
-`teach_alignment_offset` 与 `alignment_benchmark` 可以用 `--ros-args -p <参数>:=<值>` 传节点参数。它们默认使用 `/odom`，而仿真中融合里程计只有约 10 Hz：独立运行这两个工具时加 `--ros-args -p odom_topic:=/wheel/odom`，否则精对位可能得不到测量，定点保持也会因里程计周期不符退回比例控制（[执行层排查](experiments/execution_issues/README.md) 6.4、6.6 节）。
+`teach_alignment_offset` 与 `alignment_benchmark` 可以用 `--ros-args -p <参数>:=<值>` 传节点参数。它们默认使用 `/odom`。`/clock` 为 100 Hz（默认）时融合里程计为 50 Hz，两个工具可以直接运行，但融合里程计的朝向含陀螺误差的积分，定点保持会带着底盘慢慢转动（示教的 33 s 内偏转 0.43°），所以仍建议加 `--ros-args -p odom_topic:=/wheel/odom`（同样条件下不到 0.001°）。用 `gazebo_params` 把 `/clock` 改回 10 Hz 时，`/odom` 也只有 10 Hz，不加这个参数精对位可能得不到测量（[执行层排查](experiments/execution_issues/README.md) 6.4 节）。
 
 | 参数 | 默认 | 说明 |
 |---|---|---|
@@ -818,7 +818,7 @@ ros2 lifecycle get /bt_navigator                    # 应为 active
 
 - 确认用的是默认精对位参数：启动日志中技能服务器应报告加载了标记地图（标记个数与最大间距）；`/task_skills/wall_estimate` 的 `scale_estimated` 为 `true`，`lateral_scale` 在几站之后收敛到约 −3 %（`sigma_scale` 约 0.3 %）；
 - 看 `stations.csv` 的 `tags_used` 与 `since_fix_m`：某些站没有用到标记、无标记行程大，说明这一段没有可见标记，应缩小标记间距（[6.4](#64-定位标记地图与横移比例估计)）；
-- 确认技能服务器的局部闭环用的是 `/wheel/odom`（启动日志中技能服务器的 `odom_topic`）。EKF 的 `/odom` 在仿真中只有约 10 Hz，不适合 50 Hz 的定点保持；底盘控制器的 `average_twist` 若被设为 `false`，EKF 在 mm/s 级运动下还会有约 0.3–0.5 mm/s 的偏差（[执行层排查](experiments/execution_issues/README.md) 第 5 节）；
+- 确认技能服务器的局部闭环用的是 `/wheel/odom`（启动日志中技能服务器的 `odom_topic`）。EKF 的 `/odom` 在 `/clock` 为 10 Hz 时只有 10 Hz，会使局部闭环变慢；底盘控制器的 `average_twist` 若被设为 `false`，EKF 在 mm/s 级运动下还会有约 0.3–0.5 mm/s 的偏差（[执行层排查](experiments/execution_issues/README.md) 第 5 节）；
 - 需要排除里程计误差时用 `odom_error:=false` 或早期配置 `base_control:=plugin`。
 
 按行程重新对位（`realign_distance`）不能修正这种误差，只增加耗时。
