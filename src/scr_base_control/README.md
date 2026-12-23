@@ -53,7 +53,7 @@
 
 接触力在插件中计算，而不是用 ODE 的各向异性摩擦（`fdir1`）：Gazebo Classic 中 `fdir1` 只能在碰撞体自身坐标系中表达，轮子转动时摩擦方向跟着转，无法表达麦克纳姆辊子在底盘中的固定方向。`wheels` 的跟踪与里程计都不如 `force`（见 `docs/experiments/system_modernization`），默认仍用 `force`。
 
-**驱动上限**（`force`）：驱动力与力矩默认各自限幅，`max_accel`（5 m/s²）与 `max_ang_accel`（10 rad/s²）乘以质量、转动惯量，对应启动参数 `base_max_accel`、`base_max_ang_accel`。给出 `drive_mu`（启动参数 `base_friction_mu`）时改为共用一个轮地摩擦限制 `|F| + |M_z| / l ≤ μ·M·g`（`l` 为接地点到底盘中心的距离），上面两项不起作用；做带切割力的运行时应与定点保持的 `hold.friction_mu` 取同一个值。
+**驱动上限**（`force`）：驱动力与力矩默认各自限幅，`max_accel`（5 m/s²）与 `max_ang_accel`（10 rad/s²）乘以质量、转动惯量，对应启动参数 `base_max_accel`、`base_max_ang_accel`。给出 `drive_mu`（启动参数 `base_friction_mu`）时改为共用一个轮地摩擦限制 `|F| + |M_z| / l ≤ μ·M·g`（`l` 为接地点到底盘中心的距离），上面两项不起作用。这是各向同性近似：麦克纳姆轮只沿辊子轴向传力，纯平移只能用到 0.707·μ·M·g，切割时所需的摩擦系数约被低估 12 %；做带切割力的运行时应与定点保持的 `hold.friction_mu` 取同一个值。
 
 **底盘实际速度的来源**（`velocity_source`，默认 `pose`）：由相邻物理步的 base_link 位姿差分并低通（5 ms）得到，而不是 Gazebo 的连杆速度。Gazebo 中底盘有一部分转动（零速度指令下约 0.08°/s）只出现在位姿里、不出现在连杆速度里，用连杆速度做速度闭环时这部分转动不受控制，编码器与陀螺也测不到。`wheels` 的接触滑移同样用这一速度计算。`link` 恢复早期插件的做法。`gazebo.launch.py` 的启动参数 `base_params`（`"键=值;键=值"`）可以改写这里的任意硬件参数，用于对照试验，例如 `base_params:="velocity_source=link"`。
 

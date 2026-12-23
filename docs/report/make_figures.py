@@ -224,7 +224,7 @@ def fig_pipeline(out):
     cell(0.150, y, 0.110, h, 'Planner', ['slot routes +', 'stations, lower', 'bound on time'])
     cells = [('Drive to wall', ['Nav2: Smac 2D,', 'MPPI']),
              ('Fine alignment', ['0.70 m in front', 'of a tag']),
-             ('Strafe', ['to the next', 'station, 12 cm', 'of slot each']),
+             ('Move sideways', ['to the next', 'station, 12 cm', 'of wall each']),
              ('Measure', ['base offset,', 'shift the', 'tool path']),
              ('Cut', ['one arm', 'trajectory per', 'station'])]
     w, gap, x0 = 0.118, 0.0235, 0.298
@@ -245,7 +245,7 @@ def fig_pipeline(out):
     # 估计与保持：墙面 EKF 供精对位、横移与到站测量使用；切割时的保持只用轮式里程计
     cell(xs[0], 0.02, xs[3] + 0.6 * w - xs[0], 0.29, 'Wall EKF', [
         'tags + LiDAR + wheel odometry: distance, offset,',
-        'heading, strafe scale, tag positions'])
+        'heading, sideways odometry scale, tag positions'])
     cell(xs[3] + 0.6 * w + gap, 0.02, 1.4 * w, 0.29, 'Station hold', [
         'disturbance observer', '+ force feedforward'])
     for x in (xs[1] + w / 2, xs[2] + w / 2, xs[3] + 0.3 * w, xs[4] + w / 2):

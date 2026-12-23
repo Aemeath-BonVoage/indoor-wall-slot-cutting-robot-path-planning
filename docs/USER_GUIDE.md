@@ -151,14 +151,14 @@ ros2 launch scr_bringup sim_nav.launch.py base_control:=plugin  # 早期配置�
 | `cutting_force` | `false` | `true` 时在模型中加载 `libscr_cutting_force.so`，按切割力模型在刀具上施加力旋量 |
 | `cutting_force_params` | 空 | 插件参数，形式为 `"键=值;键=值"`，例如 `"specific_energy=1.5e9;apply_to=base"` |
 | `base_max_accel` / `base_max_ang_accel` | 空 | 力控底盘的驱动力 / 力矩上限（以加速度给出）；空 = 5 m/s²、10 rad/s² |
-| `base_friction_mu` | 空 | 力控底盘改用一个共用的轮地摩擦限制：驱动力与力矩满足 \|F\| + \|M_z\| / l ≤ μ·M·g（l = 0.386 m，接地点到中心的距离），上一行的两个上限不再起作用。与定点保持的 `hold.friction_mu` 取同一个值。轮驱底盘（`plant:=wheels`）下它是轮地接触的摩擦系数 |
+| `base_friction_mu` | 空 | 力控底盘改用一个共用的轮地摩擦限制：驱动力与力矩满足 \|F\| + \|M_z\| / l ≤ μ·M·g（l = 0.386 m，接地点到中心的距离），上一行的两个上限不再起作用。这是各向同性近似：麦克纳姆轮只沿辊子轴向传力，纯平移只能用到 0.707·μ·M·g，切割时所需的摩擦系数约被低估 12 %。与定点保持的 `hold.friction_mu` 取同一个值。轮驱底盘（`plant:=wheels`）下它是轮地接触的摩擦系数 |
 | `base_params` | 空 | 改写底盘硬件接口的其他参数，形式为 `"键=值;键=值"`，例如 `"velocity_source=link"`；参数表见 [`scr_base_control`](../src/scr_base_control/README.md)。只在 `gazebo.launch.py` 中提供，用于对照试验 |
 
 插件的话题：`cutting_force/engagement`（切深，`std_msgs/Float64`，执行器按轨迹时间表发布）、`cutting_force/expected_wrench`（执行器按名义模型预计的力旋量，用作前馈）、`cutting_force/test_wrench`（直接给定外力，用于阶跃试验）、`cutting_force/wrench`（实际施加的力旋量）。
 
-定点保持的控制律由节点 `/base_hold` 的参数 `hold.mode` 选择（参数文件中写在 `base_hold:` 或 `/**:` 一节下，写在 `task_skills:` 下不起作用）：`dob`（默认，扰动观测器）、`p`（比例保持）、`pi`、`pid`、`lqg`。控制律按 50 Hz 的里程计设计；里程计变慢或丢帧时按时间戳之差一次推进多个周期并重新计算增益，间隔 200 ms 以内有效（`pid` 为 100 ms），更长的中断中扰动估计保持不变（[执行层排查](experiments/execution_issues/README.md) 6.7 节）。另有 `hold.max_lin`、`hold.max_ang`、`hold.observer_bandwidth`、`hold.delay_steps`、`hold.feedforward_topic`、`hold.feedforward_gain`，以及 `hold.friction_mu`（默认 0 = 不用；大于 0 时三个轴的指令共用轮地摩擦限制，超出时按比例缩小）。
+定点保持的控制律由节点 `/base_hold` 的参数 `hold.mode` 选择（参数文件中写在 `base_hold:` 或 `/**:` 一节下，写在 `task_skills:` 下不起作用）：`dob`（默认，扰动观测器）、`p`（比例保持）、`pi`、`pid`、`lqg`。控制律按 50 Hz 的里程计设计；里程计变慢或丢帧时按时间戳之差一次推进多个周期并重新计算增益，间隔固定时 200 ms 以内稳定（离线计算，刀具在墙外；`pid` 为 100 ms），间隔来回变化的情形没有证明，更长的中断中扰动估计保持不变（[执行层排查](experiments/execution_issues/README.md) 6.7 节）。另有 `hold.max_lin`、`hold.max_ang`、`hold.observer_bandwidth`、`hold.delay_steps`、`hold.feedforward_topic`、`hold.feedforward_gain`，以及 `hold.friction_mu`（默认 0 = 不用；大于 0 时三个轴的指令共用轮地摩擦限制，超出时按比例缩小）。
 
-带切割力执行多站任务时用 [`arm_motion_cutting.yaml`](../src/scr_arm_controller/config/arm_motion_cutting.yaml)：进给由切割力模型给出上限（烧结砖 5.5 mm/s），定点保持为扰动观测器 + 前馈，并放宽保持限幅。比例保持在带力切割下会被推开数厘米，不要与 `cutting_force:=true` 一起使用。
+带切割力执行多站任务时用 [`arm_motion_cutting.yaml`](../src/scr_arm_controller/config/arm_motion_cutting.yaml)：进给由切割力模型给出上限（烧结砖 5.5 mm/s，按摩擦系数 0.3、安全系数 1.5 的静力学计算，不覆盖切入、切出等瞬态），定点保持为扰动观测器 + 前馈，并放宽保持限幅。比例保持在带力切割下会被推开数厘米，不要与 `cutting_force:=true` 一起使用。
 
 ```bash
 ros2 launch scr_bringup sim_nav.launch.py gui:=false rviz:=false cutting_force:=true base_max_ang_accel:=75 \
@@ -683,7 +683,7 @@ python3 docs/experiments/demo/replay_rviz.py ~/scr_bags/demo_run \
 ```
 
 - `run_validation.py`：仿真与规划之外的设置全部取默认值，`--seed` 为编码器打滑种子；`--fixtures` 在执行前生成墙面实体；`--camera <帧目录> --presets ...` 每个预设开一台演示相机，帧存到 `<帧目录>/<预设>/`（`--rate` 每仿真秒帧数，默认 2）；`--bag` 同时录制数据包。仿真隔离在 `ROS_DOMAIN_ID = 48`，结束时清理本次启动的全部进程与 Fast DDS 共享内存。Nav2 组件偶尔加载超时时，启动看门狗（`--startup-timeout`，默认 240 s）判为启动失败并整次重跑（`--retries`，默认 2 次），记录写入 `startup_failures.txt`。
-- `make_slot_demo.py`：读取结果目录中的 `tool_trace.csv[.gz]`、`summary.yaml` 与相机帧，按阶段以不同倍速抽帧（`--speed-nav` / `--speed-align` / `--speed-cut`，默认 10 / 4 / 10 倍）；画面中的预测时间用 `--time-model` 指定的模型计算（默认 `traj_v1`，与连续轨迹对应）。需要 ffmpeg。
+- `make_slot_demo.py`：读取结果目录中的 `tool_trace.csv[.gz]`、`summary.yaml` 与相机帧，按阶段以不同倍速抽帧（`--speed-nav` / `--speed-align` / `--speed-cut`，默认 20 / 4 / 10 倍）；画面中的预测时间用 `--time-model` 指定的模型计算（默认 `traj_v1`，与连续轨迹对应）。需要 ffmpeg。
 - `replay_rviz.py`：用包内的 `/clock` 回放，`plan_viz` 与 RViz 都用仿真时间；`--at` 为相对包内第一条 `/clock` 的仿真秒数，到达时抓取 RViz 窗口存为 `<目录>/rviz_<t>.png`，结束时另存 `rviz_end.png`。需要桌面会话（`DISPLAY`，默认 `:0`）与 `xwd`、ImageMagick `convert`；Wayland 下 RViz 走 XWayland，可以直接抓取。
 
 不用脚本时手动回放（包内已录 `/clock`，不需要 `--clock`）：

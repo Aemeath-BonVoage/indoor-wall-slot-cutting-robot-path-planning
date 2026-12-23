@@ -101,7 +101,7 @@ body.en { font-family: 'Liberation Serif', serif; font-size: 10.2pt; line-height
 .en h2 { font-size: 11pt; margin: 7pt 0 2pt; padding-bottom: 1pt; }
 .en p { margin: 3pt 0; }
 .en figure { margin: 5pt 0 2pt; }
-.en figure img:not(.phys) { width: 58%; }
+.en figure img:not(.phys) { width: 44%; }
 .en .caption { font-size: 7.8pt; margin: 1pt 2% 4pt; line-height: 1.3; }
 .en table { font-size: 8pt; line-height: 1.28; margin: 4pt auto; }
 .en td, .en th { padding: 1.8pt 4pt; }
@@ -282,7 +282,8 @@ def main():
     if 'summary' in kw:
         with open(os.path.join(HERE, 'summary_en.md'), encoding='utf-8') as f:
             body, name = render(f.read()), 'summary_en.pdf'
-        head, title, css, cls = 'en', 'Indoor Wall Slot-Cutting Robot', CSS_SUMMARY, ' class="en"'
+        head, css, cls = 'en', CSS_SUMMARY, ' class="en"'
+        title = 'Indoor Wall Slot-Cutting Robot: a Simulation Study'
     else:
         zh = open(os.path.join(HERE, 'README.md'), encoding='utf-8').read()
         en = open(os.path.join(HERE, 'abstract_en.md'), encoding='utf-8').read()
