@@ -404,7 +404,8 @@ class PlanarHold:
       'lqg'  扰动观测器取稳态卡尔曼增益（noise_ratio = σ_d / σ_y），反馈取 LQR（lqr_q、lqr_r）。
     friction_force（N）：轮地摩擦允许的总驱动力 μ·M·g；给出时三轴指令共同满足
     M·k_in·|u_xy| + I_z·k_in·|u_ψ| / lever ≤ friction_force（静止附近驱动力与速度指令成正比），
-    超出时按比例缩小，观测器用缩小后的指令推进。None = 只有各轴的 limits。
+    超出时按比例缩小，观测器用缩小后的指令推进。这是各向同性近似：按辊子轴向传力，纯平移只能用到
+    0.707·μ·M·g，切割时的力旋量所需的摩擦约被低估 12 %。None = 只有各轴的 limits。
     """
 
     def __init__(self, mode='p', dt=0.02, kp=(5.0, 5.0, 6.0), kd=(0.0, 0.0, 0.0),

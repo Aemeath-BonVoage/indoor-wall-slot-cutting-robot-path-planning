@@ -257,7 +257,7 @@ def cut_statistics(runs, after=3.0):
 
 
 def tip_table(runs):
-    """逐刀的刀尖偏移峰值：只计底盘运动，与含机械臂让位（tip_with_arm）两种算法."""
+    """逐刀的刀尖偏移峰值：只计底盘运动，与含机械臂误差（tip_with_arm）两种算法."""
     cuts = {}
     for d in runs:
         trace, arm = (sm.read_csv(os.path.join(d, n)) for n in ('tool_trace.csv', 'arm_state.csv'))

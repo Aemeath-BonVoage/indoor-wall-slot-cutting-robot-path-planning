@@ -33,6 +33,16 @@ declare -A SETS=(
   [mu0.3_assume0.2]="--hold dob --ff 0.7 $F55 --friction-mu 0.3 --hold-mu 0.2"
   [mu0.3_assume0.4]="--hold dob --ff 0.7 $F55 --friction-mu 0.3 --hold-mu 0.4"
   [mu0.3_f8.8]="--hold dob --ff 0.7 $F88 --friction-mu 0.3"
+  # 切削力规则改正之后（转向不变、碰到材料才有力，第 12.6、12.7 节）的运行：μ = 0.3，底盘离开保持点时
+  # 中止切割（第 13 节）。以上各项用原来的规则、不作这项监督，供复现
+  [p_contact]="--hold p $F55 --friction-mu 0.3 --max-tip-error 0"
+  [pid_contact]="--hold pid $F55 --friction-mu 0.3"
+  [dob_contact]="--hold dob $F55 --friction-mu 0.3"
+  [dobff_contact]="--hold dob --ff 0.7 $F55 --friction-mu 0.3"
+  [blind_contact]="--hold dob --ff 0.7 $F55 --friction-mu 0.3 --hold-mu 0"
+  [tool_contact]="--hold dob --ff 0.7 $F55 --friction-mu 0.3 --apply-to tool"
+  [wheels_contact]="--hold dob --ff 0.7 $F55 --friction-mu 0.3 --plant wheels"
+  [push_contact]="--hold dob --ff 0.7 $F55 --friction-mu 0.3 --push 5"
 )
 plan="$1"; seed="$2"; shift 2
 for c in "$@"; do
@@ -42,6 +52,7 @@ for c in "$@"; do
     continue
   fi
   args=(${SETS[$c]})
+  [[ $c == *_contact ]] || args+=(--force-rule feed --max-tip-error 0)
   if [ "${BAG:-0}" = 1 ]; then args+=(--bag "$HOME/scr_bags/cutting_force/${name}"); fi
   python3 run_station_test.py "${PLAN[$plan]}" "runs/${name}" --seed "$seed" "${args[@]}"
   [ -f "runs/${name}/tool_trace.csv" ] && gzip -f "runs/${name}/tool_trace.csv"

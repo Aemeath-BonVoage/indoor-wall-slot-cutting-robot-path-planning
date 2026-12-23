@@ -2,10 +2,10 @@
 # /** 一节下。进给由切割力模型给出上限，定点保持用扰动观测器 + 切削力前馈。默认配置
 # （arm_motion.yaml：空切、进给 0.05 m/s；扰动观测器、无前馈）不变；需要时显式选用本文件：
 #   ros2 launch scr_bringup sim_nav.launch.py arm_motion_params:=<本文件> \
-#       cutting_force:=true base_max_ang_accel:=75 \
+#       cutting_force:=true base_max_ang_accel:=75 base_friction_mu:=0.3 \
 #       cutting_force_params:="apply_to=base;engagement=topic;tip_offset=0.2044"
 # 其余 arm_motion.* 参数取 arm_motion.yaml 的默认值。取值依据与 Gazebo 中的验证见
-# docs/experiments/cutting_force/README.md 第 10、11 节。
+# docs/experiments/cutting_force/README.md 第 10、11、13 节。
 #
 # 各材料在本文件的约束下得到的上限（切深 35 mm，820 W 主轴；material 改为相应名称即可）：
 #   材料             进给        下刀        起约束的一项
@@ -31,6 +31,8 @@
       mode: dob                   # 扰动观测器
       max_lin: 0.25               # m/s
       max_ang: 4.0                # rad/s；需同时放宽底盘驱动上限 base_max_ang_accel:=75
+      friction_mu: 0.3            # 三轴指令共用的轮地摩擦上限；应与地面（base_friction_mu）一致，
+                                  # 取低会限制出力、使偏移增大，取高的影响较小（第 13 节）
       feedforward_topic: /cutting_force/expected_wrench
       # 前馈比例。验证时取 0.7，即假设模型低估切削力 30 %；仿真中插件与前馈用同一个模型，
       # 取 1.0 会高估前馈的效果

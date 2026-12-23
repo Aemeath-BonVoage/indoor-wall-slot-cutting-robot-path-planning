@@ -23,6 +23,7 @@ spin 本节点）。
 import math
 import os
 import time
+from contextlib import contextmanager
 from dataclasses import replace
 
 import rclpy
@@ -47,6 +48,7 @@ from scr_arm_controller.base_hold import BaseHold
 from scr_arm_controller.cartesian_cutting import CartesianCuttingController
 from scr_arm_controller.cut_schedule import CutSchedule, split_plunges, travel_ratio
 from scr_arm_controller.docking_control import ConvergenceMonitor, WallAlignController
+from scr_arm_controller.hold_supervision import HoldSupervisor
 from scr_arm_controller.slot_execution import cut_phases
 from scr_arm_controller.tag_map import TagMap, resolve_path
 from scr_arm_controller.tag_map_slam import TagMapEstimate, map_estimation_allowed
@@ -286,6 +288,8 @@ class CuttingSkills(Node):
         self.executor_driven = False
         # 中止请求（action 被取消时由 skill_server 置位），各闭环每周期检查
         self.abort_requested = lambda: False
+        self._supervisor = None         # 切割期间对定点保持的监督（hold_supervision）
+        self._supervised_scan = None
         # 阶段变化回调 (station, phase)：skill_server 据此发布 TaskStatus
         self.on_phase = None
         self.last_align_errors = (math.nan, math.nan, math.nan)
@@ -1161,6 +1165,53 @@ class CuttingSkills(Node):
             name = 'brick'
         return cutting_force.BladeParams.for_material(name)
 
+    @contextmanager
+    def hold_supervision(self):
+        """其间底盘离开保持点（被推开或打滑，见 hold_supervision.py）时，中止机械臂运动并退刀."""
+        arm, limit = self.arm_controller, self.base_hold.max_tip_error
+        self._supervisor = HoldSupervisor(limit) if limit > 0.0 else None
+        self._supervised_scan = None
+        previous, arm.should_abort = arm.should_abort, self._cut_abort
+        try:
+            yield
+        finally:
+            arm.should_abort = previous
+            if self.hold_fault():
+                self.withdraw_blade()
+
+    def hold_fault(self):
+        """最近一次切割因底盘离开保持点而中止的原因；没有时为 None."""
+        return self._supervisor.fault if self._supervisor is not None else None
+
+    def _cut_abort(self):
+        """机械臂运动期间反复调用（约 20 ms 一次）：动作被取消，或底盘离开了保持点."""
+        if self.abort_requested():
+            return True
+        supervisor = self._supervisor
+        if supervisor is None or supervisor.fault:
+            return supervisor is not None
+        offset = self.base_hold.offset()
+        supervisor.check_odometry(offset)
+        scan = self.servo.newest_scan()
+        if scan is not None and scan is not self._supervised_scan:
+            self._supervised_scan = scan
+            wall, _ = self.servo.wall_in_base(scan)
+            if wall is not None:
+                supervisor.check_wall(wall['distance'], -wall['yaw_error'], offset)
+        if supervisor.fault:
+            self.get_logger().error(supervisor.fault + '；中止切割并退刀')
+        return supervisor.fault is not None
+
+    def withdraw_blade(self):
+        """从当前位置只沿伸缩轴把刀片退出墙面，返回是否到位."""
+        state = self.arm_controller.wait_arm_state()
+        if state is None:
+            self.get_logger().error('没有收到机械臂控制器状态，无法退刀')
+            return False
+        joints = [float(q) for q in state[1]]
+        joints[2] = self.approach_joint3
+        return self.arm_controller.move_to_joints(joints, duration=1.5)
+
     def run_points(self, points, is_cut, duration):
         """
         执行一个停靠站的机械臂点，并标注阶段：相邻两点都在切深时为 'cut'，否则为 'move'.
@@ -1175,7 +1226,7 @@ class CuttingSkills(Node):
             self.get_logger().error(f'未知的 arm_motion.mode: {mode!r}')
             return False
         for (x, y, z, rot), phase in zip(points, cut_phases(is_cut)):
-            if self.abort_requested():
+            if self.arm_controller.should_abort():
                 self.set_phase('idle')
                 return False
             self.set_phase(phase)
@@ -1220,8 +1271,7 @@ class CuttingSkills(Node):
 
         self.set_phase('move')
         ok, traj = self.arm_controller.follow_points(
-            points, is_cut, limits, start_lead=start_lead, on_start=on_start,
-            should_abort=self.abort_requested)
+            points, is_cut, limits, start_lead=start_lead, on_start=on_start)
         self.cut_reporter.stop()
         self.last_trajectory = traj
         # 中止时立即回到 idle（时间戳为当前时刻，记录器据此丢弃尚未生效的时间表）

@@ -8,21 +8,24 @@
 - 每收到一帧里程计（50 Hz）计算一次指令，把底盘保持在 hold() 时的位姿（局部闭环，用
   轮式里程计：融合后的 /odom 在 mm/s 级的慢速运动下明显偏小，见
   docs/experiments/system_modernization）。控制由里程计消息驱动而不是定时器：定时器按仿真
-  时钟计时，而 gazebo_ros 默认以 10 Hz 发布 /clock，50 Hz 的定时器实际每 0.1 s 连续触发
-  两次，控制周期既不均匀也不是 20 ms（见 docs/experiments/cutting_force 的 Gazebo 验证）。
+  时钟计时，而 gazebo_ros 默认以 10 Hz 发布 /clock，50 Hz 的定时器实际每 0.1 s 成批触发
+  五次，控制周期既不均匀也不是 20 ms（见 docs/experiments/cutting_force 的 Gazebo 验证）。
   /clock 已改为 100 Hz（scr_description/config/gazebo.yaml），这里仍由消息驱动；
 - 同时订阅 Gazebo 真值（/gazebo/model_states），记录保持期间底盘偏离起点的最大距离与角度。
 
 控制律由节点参数 hold.mode 选择（disturbance_observer.PlanarHold）：默认 'dob'（扰动
 观测器），'p' 为比例控制，另有 'pi' / 'pid' / 'lqg'（切割力作用下比例保持有稳态偏差，见
 docs/experiments/cutting_force）。这些控制律按 50 Hz 的里程计设计；丢帧或里程计较慢时，按
-两帧时间戳之差折合的拍数推进观测器并换用对应的增益，间隔 0.2 s 以内（'pid' 为 0.1 s 以内）
-闭环稳定。若仍按每帧 20 ms 计算，扰动观测器在 10 Hz 的里程计上会出现厘米级的极限环（见
+两帧时间戳之差折合的拍数推进观测器并换用对应的增益；以固定间隔计算（刀具在墙外），间隔
+0.2 s 以内（'pid' 为 0.1 s 以内）闭环稳定，间隔来回变化与切割中的情形没有证明。若仍按每帧
+20 ms 计算，扰动观测器在 10 Hz 的里程计上会出现厘米级的极限环（见
 docs/experiments/execution_issues 第 6 节）。其余参数：
 hold.max_lin、hold.max_ang（指令限幅）、hold.observer_bandwidth、hold.delay_steps（测量到
 指令生效的整拍延迟）、hold.velocity_loop_gain、hold.mass、hold.inertia，
 hold.friction_mu（> 0 时三轴指令共用轮地摩擦限制 μ·M·g，见 PlanarHold；与仿真底盘的
 base_friction_mu 取同一个值），
+hold.max_tip_error（切割中刀尖随底盘偏离保持点的上限，技能层据此中止切割，见
+hold_supervision；0 = 不作监督），
 以及前馈 hold.feedforward_topic（geometry_msgs/WrenchStamped，base_link 系下预计的外力，
 空字符串 = 不用）与 hold.feedforward_gain。
 """
@@ -66,6 +69,7 @@ class BaseHold:
         mass, inertia = float(param('hold.mass', 30.5)), float(param('hold.inertia', 0.92))
         delay_steps = int(param('hold.delay_steps', 1))
         ff_topic = param('hold.feedforward_topic', '')
+        self.max_tip_error = float(param('hold.max_tip_error', 0.05))
         # 速度环可抵消的偏航力矩：指令限幅对应 I_z·k_in·max_ang；按整定规则留 1.3 倍裕量
         self._yaw_authority = inertia * k_in * max_ang / 1.3
         mu, lever = float(param('hold.friction_mu', 0.0)), Platform().contact_lever
@@ -144,9 +148,13 @@ class BaseHold:
         self._ff = None if wrench is None else tuple(self._ff_gain * v for v in wrench)
 
     def _deviation(self):
+        return self.deviation(self._odom, self._target)
+
+    @staticmethod
+    def deviation(odom, target):
         """偏差 = 当前位姿 − 保持点，机体系下的 (e_x, e_y, e_ψ)."""
-        x, y, yaw = self._odom
-        tx, ty, tyaw = self._target
+        x, y, yaw = odom
+        tx, ty, tyaw = target
         ex, ey = x - tx, y - ty
         c, s = math.cos(yaw), math.sin(yaw)
         return (c * ex + s * ey, -s * ex + c * ey,
@@ -202,6 +210,13 @@ class BaseHold:
             return None
         dyaw = math.atan2(math.sin(odom[2] - target[2]), math.cos(odom[2] - target[2]))
         return math.hypot(odom[0] - target[0], odom[1] - target[1]), dyaw
+
+    def offset(self):
+        """里程计给出的底盘相对保持点的偏差 (e_x, e_y, e_ψ)，机体系；没有在保持时为 None."""
+        target, odom = self._target, self._odom
+        if target is None or odom is None or not self.enabled:
+            return None
+        return self.deviation(odom, target)
 
     def disturbance_estimate(self):
         """估计的外力 (F_x, F_y, M_z)（base_link 系）；比例保持时为 None."""

@@ -5,7 +5,8 @@
   python3 run_station_test.py <规划文件> <结果目录> --seed 1 --hold dob [--ff 0.7]
       [--feed 0.0055 --plunge 0.0025 | --force-limit] [--ramp 2.0] [--no-split]
       [--material brick] [--apply-to base|tool] [--no-force] [--limits raised|default]
-      [--friction-mu 0.3 [--hold-mu 0.4]]
+      [--friction-mu 0.3 [--hold-mu 0.4]] [--force-rule contact|rotation|feed]
+      [--plant force|wheels] [--max-tip-error 0.05] [--push N]
       [--set key=value ...] [--bag <目录>]
 
 - 切割力插件以话题方式取切深（执行器按轨迹时间表发布），力加在底盘（默认）或刀具上；
@@ -16,6 +17,11 @@
 - --limits raised（默认）：底盘偏航力矩上限 I_z × 75 rad/s²、指令限幅 0.25 m/s / 4 rad/s；
 - --friction-mu 使底盘的驱动力与偏航力矩共用轮地摩擦上限 μ·M·g（取代 --limits 中的力矩上限）；
   定点保持默认按同一个值工作，--hold-mu 给出不同的值（0 = 控制律不知道这一上限）；
+- --force-rule contact（默认）：刀片的转向在一刀之内不变，切向力不随瞬时进给反向，并且只在刀片
+  碰到材料时才有力；rotation 只有前一条；feed 为原来的规则，受力整体随瞬时进给的方向变号，只用于
+  复现早期的运行（第 12.6、12.7 节）；
+- --plant wheels 换成轮子驱动、可以相对轮子打滑的底盘；--max-tip-error 为切割期间监督的上限（0 = 不作
+  监督，第 13 节）；--push N 在第 N 刀切割中推一下底盘（push_base.py），检查监督与恢复；
 - --feed / --plunge 直接给出进给与下刀速度（m/s）；--force-limit 改由切割力模型给出上限；
 - --set 覆盖其余 arm_motion.* 参数。
 实际使用的技能服务器参数写入 <结果目录>/skill_params.yaml。运行前先 source 工作空间。
@@ -39,7 +45,8 @@ from run_experiment import portable_logs  # noqa: E402  （同时把 rv 的域�
 rv.BAG_TOPICS = ['/odom', '/wheel/odom', '/ground_truth/odom', '/task_skills/wall_estimate',
                  '/task_skills/status', '/task_executor/station_records', '/cmd_vel', '/imu',
                  '/clock', '/arm_controller/controller_state', '/cutting_force/wrench',
-                 '/cutting_force/expected_wrench', '/cutting_force/engagement']
+                 '/cutting_force/expected_wrench', '/cutting_force/engagement',
+                 '/cutting_force/feed_direction']
 DRY_GAP, SLOT_DEPTH, TOOL_OFFSET = 0.010, 0.035, 0.1594
 LIMITS = {
     'default': dict(launch=[], hold={}),
@@ -58,6 +65,8 @@ def skill_params(args):
                     feedforward_gain=args.ff)
     if args.friction_mu is not None:
         hold['friction_mu'] = args.friction_mu if args.hold_mu is None else args.hold_mu
+    if args.max_tip_error is not None:
+        hold['max_tip_error'] = args.max_tip_error
     arm = dict(material=args.material, feed_ramp_time=args.ramp, split_plunge=not args.no_split,
                scale_dry_plunge=True, cut_dwell=args.cut_dwell)
     if args.force_limit:
@@ -89,13 +98,21 @@ def main():
     ap.add_argument('--apply-to', default='base', choices=['base', 'tool'])
     ap.add_argument('--velocity-tau', type=float, default=None,
                     help='插件中进给速度低通的时间常数（秒），默认取插件的默认值')
+    ap.add_argument('--force-rule', default='contact', choices=['contact', 'rotation', 'feed'],
+                    help='切削力规则：转向不变且碰到材料才有力，只有转向不变，或随瞬时进给变号（早期的规则）')
     ap.add_argument('--no-force', action='store_true', help='不加载切割力插件（空切对照）')
     ap.add_argument('--force-seed', type=int, default=None,
                     help='材料不均匀性的种子（默认与 --seed 相同）')
     ap.add_argument('--limits', default='raised', choices=sorted(LIMITS))
+    ap.add_argument('--plant', default='force', choices=['force', 'wheels'],
+                    help='底盘的被控对象：力驱动，或轮子驱动（底盘可以相对轮子打滑）')
     ap.add_argument('--friction-mu', type=float, default=None, help='底盘的轮地摩擦系数')
     ap.add_argument('--hold-mu', type=float, default=None,
                     help='定点保持假设的摩擦系数（默认与 --friction-mu 相同，0 = 不知道）')
+    ap.add_argument('--max-tip-error', type=float, default=None,
+                    help='刀尖随底盘偏离保持点的上限（米），超过时中止切割；默认取节点的默认值，0 = 不作监督')
+    ap.add_argument('--push', type=int, default=None, metavar='N',
+                    help='在第 N 刀切割中推一下底盘（120 N，0.4 s，背离墙面）')
     ap.add_argument('--set', action='append', default=[], metavar='KEY=VALUE')
     ap.add_argument('--bag', help='同时录制 rosbag2 到该目录（仓库之外）')
     ap.add_argument('--timeout', type=float, default=3600.0, help='整次运行的上限（墙钟秒）')
@@ -115,6 +132,8 @@ def main():
     launch += LIMITS[args.limits]['launch']
     if args.friction_mu is not None:
         launch.append(f'base_friction_mu:={args.friction_mu}')
+    if args.plant != 'force':
+        launch.append(f'plant:={args.plant}')
     if not args.no_force:
         from scr_arm_controller.cutting_force import MATERIALS
         seed = args.seed if args.force_seed is None else args.force_seed
@@ -123,16 +142,25 @@ def main():
                   f'tip_offset={TOOL_OFFSET + DRY_GAP + SLOT_DEPTH:.4f}')
         if args.velocity_tau is not None:
             plugin += f';velocity_tau={args.velocity_tau}'
+        if args.force_rule != 'contact':
+            plugin += ';slot_contact=false'
+        if args.force_rule == 'feed':
+            plugin += ';fixed_rotation=false'
         launch += ['cutting_force:=true', f'cutting_force_params:={plugin}']
     rec = ['ros2', 'run', 'scr_planner', 'execute_slot_plan.py', plan, out,
            f'--dry-run-gap={DRY_GAP}']
     with open(os.path.join(out, 'command.txt'), 'w') as f:
         f.write(rv.portable(' '.join(launch)) + '\n' + rv.portable(' '.join(rec)) + '\n')
 
+    extra = {}
+    if args.push is not None:
+        extra['push'] = [sys.executable, os.path.join(HERE, 'push_base.py'), '--cut',
+                         str(args.push), '--out', os.path.join(out, 'push.yaml')]
+
     t0 = time.time()
     rc = 1
     for k in range(args.retries + 1):
-        rc, started = rv.attempt(args, env, out, launch, None, {}, rec)
+        rc, started = rv.attempt(args, env, out, launch, None, extra, rec)
         if started:
             break
         with open(os.path.join(out, 'startup_failures.txt'), 'a') as f:
@@ -144,6 +172,8 @@ def main():
         for line in f:
             if '[task_skill' in line or '[task_executor' in line or 'scr_cutting_force' in line:
                 g.write(line)
+    if args.push is not None:
+        os.replace(os.path.join(out, 'camera_push.log'), os.path.join(out, 'push.log'))
     portable_logs(out)
     print(f'{os.path.basename(out)} seed {args.seed}: rc={rc}, {time.time() - t0:.0f} s',
           flush=True)

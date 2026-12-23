@@ -248,18 +248,21 @@ class SkillServer:
                     f'S{g.station} 残余误差（传感器）: 横向 {e_l * 1000:+.1f} mm, 离墙 '
                     f'{e_n * 1000:+.1f} mm, 朝向 {math.degrees(psi):+.2f}°，已补偿'
                     + (f'；{res.clamped} 个点被关节限位钳制' if res.clamped else ''))
-            if g.return_home or g.wall_gap > 0.0:
-                # 单站任务：可达性检查 → 回缩回位姿 → 逐点 → 回缩回位姿（空切时按实测墙面后移）
-                sk.dry_run_gap = g.wall_gap if g.wall_gap > 0.0 else None
-                sk.set_phase('cut')
-                ok = sk.execute_cutting_points(pts, g.point_duration, g.return_home)
-                sk.set_phase('idle')
-                if ok and g.station < 0:
-                    sk._visualize_cutting_result()
-            else:
-                ok = sk.run_points(pts, is_cut, g.point_duration)
+            with sk.hold_supervision():
+                if g.return_home or g.wall_gap > 0.0:
+                    # 单站任务：可达性检查 → 回缩回位姿 → 逐点 → 回缩回位姿（空切时按实测墙面后移）
+                    sk.dry_run_gap = g.wall_gap if g.wall_gap > 0.0 else None
+                    sk.set_phase('cut')
+                    ok = sk.execute_cutting_points(pts, g.point_duration, g.return_home)
+                    sk.set_phase('idle')
+                    if ok and g.station < 0:
+                        sk._visualize_cutting_result()
+                else:
+                    ok = sk.run_points(pts, is_cut, g.point_duration)
             sk.set_phase('idle', station=-1)
-            res.message = 'done' if ok else 'arm motion failed'
+            res.message = ('done' if ok else
+                           f'base left the hold position: {sk.hold_fault()}' if sk.hold_fault()
+                           else 'arm motion failed')
             return ok
 
         return self._run_motion(goal_handle, body, CutStation.Result())
