@@ -18,8 +18,9 @@
 估计器使用的测量协方差与 ROS 节点相同：激光取 fit_wall 协方差的中位数，标记按
 fiducial.tag_position_covariance 的下限（横向 0.3 mm、深度 5 mm）沿视线方向构造。
 
-站点误差：每站到站残差测量阶段最后一个周期的 û − u（估计 − 真值），对应 Gazebo 报告中
-“补偿后刀尖沿墙误差”（到站真值误差减去补偿所用的传感器残差，二者都由估计误差决定）。
+站点误差：每站到站残差测量阶段最后一个周期的 û − u（估计 − 真值），对应 Gazebo 报告中的
+沿墙估计误差（到站真值误差减去补偿所用的传感器残差）。刀尖的沿墙误差还含朝向估计误差与
+臂长的乘积，两者的换算见 along_wall_accuracy/pooled_accuracy.py。
 """
 import math
 import os
@@ -27,7 +28,7 @@ import os
 import numpy as np
 import yaml
 
-from common import HERE, load_bag, relative_pose, to_wall, wrap
+from common import HERE, load_bag, relative_pose, to_wall
 from scr_arm_controller.tag_map import TagMap
 from scr_arm_controller.tag_map_slam import TagMapEKF
 from scr_arm_controller.wall_ekf import WallEKF
@@ -236,7 +237,7 @@ def run_pass(scn, trial, est_map, method, estimate_scale, sigma_map=0.002,
         zw = trial.wall[k]
         if not f.initialized:
             f.reset(zw[0], 0.0, -zw[1])
-        else:
+        elif not math.isnan(zw[0]):              # nan：这个周期没有新的激光扫描
             f.update_wall(zw[0], zw[1], R_wall)
         obs = [(i, z[k]) for i, z in trial.tags.items()
                if not np.isnan(z[k, 0]) and (i == est_map.reference_id or i in est_map.u)]

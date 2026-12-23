@@ -78,8 +78,8 @@ def run_cell(layout, sp, scale, trial, model):
         return rows
     surveyed = make_map({i: (u if i == 0 else u + SURVEY_SIGMA * rng.standard_normal())
                          for i, u in true_tags.items()}, SURVEY_SIGMA)
-    rows.append(row('b_surveyed', run_pass(scn1, tr1, surveyed, 'known', scale,
-                                          sigma_map=SURVEY_SIGMA), scn1))
+    rs = run_pass(scn1, tr1, surveyed, 'known', scale, sigma_map=SURVEY_SIGMA)
+    rows.append(row('b_surveyed', rs, scn1))
     rc = run_pass(scn1, tr1, nominal, 'slam', scale, prior_sigma=PRIOR_SIGMA,
                   map_floor=MAP_FLOOR)
     rows.append(row('c_online', rc, scn1, *map_nees(rc['map'], true_tags)))

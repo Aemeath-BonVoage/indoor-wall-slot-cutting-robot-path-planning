@@ -4,7 +4,7 @@
 
   python3 docs/experiments/tag_map_estimation/validate_sim.py   # 约 1 min
 
-Gazebo 一侧的站点误差取“补偿后刀尖沿墙误差” = 到站真值误差 − 补偿所用的传感器残差
+Gazebo 一侧的站点误差取沿墙估计误差：到站真值误差 − 补偿所用的传感器残差
 （stations_all.csv 的 lateral_mm − sensed_lateral_mm），它等于 −(û − u)。仿真一侧取每站
 到站残差测量最后一个周期的 û − u。每个配置仿真 40 次（两条录制轨迹交替）。
 

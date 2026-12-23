@@ -5,11 +5,12 @@
   python3 docs/experiments/along_wall_accuracy/make_report.py
 
 输出：
-  summary.csv / summary_table.md 每个配置：沿墙误差、趋势、刀尖轨迹误差、耗时、恢复 / 重新对位次数
+  summary.csv / summary_table.md 每个配置：到站误差、沿墙估计误差、趋势、刀尖轨迹误差、耗时、
+                                恢复 / 重新对位次数
   runs_summary.csv              每次运行的同一组指标
   stations_all.csv              全部运行的逐站数据（含配置与种子）
-  fig_error_vs_distance.png     到站沿墙误差（真值）随停靠站离参考标记距离的变化
-  fig_accuracy_time.png         最大沿墙误差 / 刀尖轨迹误差与总耗时
+  fig_error_vs_distance.png     到站误差与沿墙估计误差随停靠站离参考标记距离的变化
+  fig_accuracy_time.png         最大到站误差 / 最大沿墙估计误差与总耗时
   fig_scale.png                 横移比例修正的在线估计（± 1σ）
   fig_estimate_error.png        估计的沿墙位置误差（估计 − 真值）随时间的变化
   tag_bias.csv                  标记测量误差（视线 / 垂直视线方向）随方位角的分布
@@ -140,11 +141,11 @@ def load_runs():
 
 def tip_errors(stations):
     """
-    补偿后刀尖的沿墙误差（每站）= 到站真值误差 − 补偿所用的传感器残差.
+    沿墙估计误差（每站，真值 − 估计）= 到站真值误差 − 传感器测得的到站残差.
 
-    切割点按传感器测到的到站残差平移，因此刀尖在墙上的沿墙位置误差等于“残差测错了多少”，
-    即估计误差的相反数。槽线多为水平段，刀尖轨迹误差（到规划折线的距离）对沿墙方向的
-    偏移不敏感，所以单独给出这一项。
+    切割点按测得的残差平移，所以这一项是刀尖沿墙误差中来自沿墙估计的部分；刀尖误差还含朝向
+    估计误差乘以刀尖到底盘中心的距离，由 pooled_accuracy.py 计算（README 4.8 节）。槽线多为
+    水平段，刀尖轨迹误差（到规划折线的距离）对沿墙方向的偏移不敏感，所以单独给出。
     """
     return np.array([fnum(s['lateral_mm']) - fnum(s['sensed_lateral_mm']) for s in stations])
 
@@ -235,12 +236,12 @@ def fig_error_vs_distance(fs, runs):
                     Patch(color='0.92', label='Reference marker (ID 0) in view')]
         axes[1, col_i].legend(handles=handles, loc='upper center', bbox_to_anchor=(0.5, -0.2),
                               ncol=1)
-    axes[0, 0].set_ylabel(fs.label('Along-wall error on arrival', 'mm'))
-    axes[1, 0].set_ylabel(fs.label('Tool-tip along-wall error\nafter compensation', 'mm'))
+    axes[0, 0].set_ylabel(fs.label('Base error on arrival', 'mm'))
+    axes[1, 0].set_ylabel(fs.label('Error of the along-wall estimate\n(true − estimated)', 'mm'))
     fs.panel_labels(axes.flat, ['Baseline and multi-marker maps: arrival error',
                                 'Re-alignment and scale correction: arrival error',
-                                'Baseline and multi-marker maps: tool tip',
-                                'Re-alignment and scale correction: tool tip'])
+                                'Baseline and multi-marker maps: estimate error',
+                                'Re-alignment and scale correction: estimate error'])
     fs.save(fig, os.path.join(HERE, 'fig_error_vs_distance.png'))
 
 
@@ -256,8 +257,8 @@ def fig_accuracy_time(fs, per_run):
         axes[0].plot(t, [fnum(r['lateral_max_abs_mm']) for r in rs], **kw)
         axes[1].plot(t, [fnum(r['tip_max_abs_mm']) for r in rs], **kw)
         handles.append(Line2D([], [], label=LABELS_EN[c], **kw))
-    axes[0].set_ylabel(fs.label('Max. along-wall error on arrival', 'mm'))
-    axes[1].set_ylabel(fs.label('Max. tool-tip along-wall error', 'mm'))
+    axes[0].set_ylabel(fs.label('Max. base error on arrival', 'mm'))
+    axes[1].set_ylabel(fs.label('Max. error of the along-wall estimate', 'mm'))
     for ax in axes:
         ax.set_xlabel(fs.label('Total task time incl. navigation and alignment', 's'))
         ax.set_yscale('log')
@@ -389,7 +390,8 @@ def markdown_table(agg):
         if r['runs'] > 1 and abs(r[k + '_max'] - r[k + '_min']) > 10 ** -nd / 2:
             return f"{num(r[k], nd)}（{num(r[k + '_min'], nd)} … {num(r[k + '_max'], nd)}）"
         return num(r[k], nd)
-    lines = ['| 配置 | n | 到站沿墙误差 平均 / 最大 (mm) | 趋势 (%) | 补偿后刀尖沿墙误差 最大 (mm) '
+    lines = ['| 配置 | n | 到站误差（底盘，补偿前）平均 / 最大 (mm) | 趋势 (%) '
+             '| 沿墙估计误差 最大 (mm) '
              '| 刀尖轨迹误差 平均 / 95 分位 / 最大 (mm) | 覆盖率 | 总耗时 (s) | 恢复 / 重新对位 |',
              '|---|---|---|---|---|---|---|---|---|']
     for r in agg:

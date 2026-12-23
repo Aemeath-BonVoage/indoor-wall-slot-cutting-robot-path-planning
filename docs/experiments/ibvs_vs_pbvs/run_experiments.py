@@ -32,8 +32,8 @@ def jobs_e0():
     """E0：IBVS 雅可比深度方式消融."""
     starts = sim.random_starts(100)
     out = []
-    for nl, nz in [('无噪声', {}), ('基准噪声', BASE), ('2px/2cm', dict(pixel_noise=2,
-                                                                     range_noise=0.02))]:
+    for nl, nz in [('无噪声', {}), ('基准噪声', BASE),
+                   ('2px/2cm', dict(pixel_noise=2, range_noise=0.02))]:
         for dm in ['desired', 'laser', 'size', 'mean']:
             sc = Scenario(depth_mode=dm, **nz)
             for mode, hz in [('stop', None), ('steady', 30.0)]:
@@ -318,7 +318,8 @@ def md_tables(summ):
     lines.append('')
 
     head4 = ('| 条件 / 方法 | 成功 | 超时 | 丢失（出视野） | 位置误差 mean (max) mm | 偏航 mean ° | '
-             '停止时间 s | 最小视野余量 px | 余量下降 mean / max px | 最小刀具间隙 mm |\n|---|---|---|---|---|---|---|---|---|---|')
+             '停止时间 s | 最小视野余量 px | 余量下降 mean / max px | 最小刀具间隙 mm |\n'
+             + '|---' * 10 + '|')
     for exp, title, conds in [('E4', 'E4 大范围起点（离墙 0.8–2 m，横向 ±0.8 m，朝向 ±35°，起始可见）',
                                ['无噪声', '基准噪声']),
                               ('E5', 'E5 检测丢帧（基准噪声）', ['0.0', '0.1', '0.3', '0.5'])]:
@@ -329,7 +330,8 @@ def md_tables(summ):
                 if s:
                     lines.append(
                         f"| {c} / {m} | {s['success']}/{s['n']} | {s['timeout']} | "
-                        f"{s['lost']}（{s['fov_lost']}） | {s['pos_mean']:.1f} ({s['pos_max']:.1f}) | "
+                        f"{s['lost']}（{s['fov_lost']}） | "
+                        f"{s['pos_mean']:.1f} ({s['pos_max']:.1f}) | "
                         f"{s['yaw_mean']:.2f} | {s['time_mean']:.1f} | {s['min_margin']:.0f} | "
                         f"{s['fov_drop_mean']:.0f} / {s['fov_drop_max']:.0f} | "
                         f"{s['min_clear']:.1f} |")
@@ -383,4 +385,3 @@ def main():
 
 if __name__ == '__main__':
     main()
-

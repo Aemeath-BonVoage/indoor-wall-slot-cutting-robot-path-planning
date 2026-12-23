@@ -36,7 +36,8 @@ BAG_TOPICS = ['/odom', '/wheel/odom', '/ground_truth/odom', '/task_skills/wall_e
 
 def portable(cmd):
     """记录的命令行改用仓库相对路径与 ~，便于在其他机器上复现."""
-    repo = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..'))
+    here = os.path.dirname(os.path.abspath(__file__))
+    repo = os.path.abspath(os.path.join(here, '..', '..', '..'))
     return cmd.replace(repo + os.sep, '').replace(os.path.expanduser('~') + os.sep, '~/')
 
 

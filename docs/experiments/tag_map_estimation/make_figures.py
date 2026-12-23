@@ -50,8 +50,8 @@ def fig_validation():
 def fig_methods():
     rows = rd('mc_summary.csv')
     fig, axes = fs.subplots(1, 2, width='double', height=2.4, sharey=True)
-    for ax, scale, title in zip(axes, (0, 1), ('Without strafe-scale state',
-                                                'With strafe-scale state')):
+    titles = ('Without strafe-scale state', 'With strafe-scale state')
+    for ax, scale, title in zip(axes, (0, 1), titles):
         for k, (m, lab, role) in enumerate(METHODS):
             pts = sorted((float(r['sigma_p_mm']), float(r['run_max_mean_mm']),
                           float(r['run_max_p95_mm']))
@@ -118,7 +118,8 @@ def fig_replay():
     for ax, tag in zip(axes, (2, 4)):
         ax.axhline(0.0, **fs.line('reference'))
         ax.set_ylabel(fs.label(f'ID {tag} map error', 'mm'))
-        fs.panel_label(ax, 'ab'[tag // 4], f'Marker ID {tag} (prior {"+5" if tag == 2 else "−5"} mm)')
+        prior = '+5' if tag == 2 else '−5'
+        fs.panel_label(ax, 'ab'[tag // 4], f'Marker ID {tag} (prior {prior} mm)')
     axes[1].set_xlabel(fs.label('Time since start of alignment', 's'))
     axes[0].legend(loc='upper right')
     fs.save(fig, os.path.join(HERE, 'fig_replay.png'))

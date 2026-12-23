@@ -217,7 +217,6 @@ def main():
     coef_m = (coef[0], coef[1], tau)
     s_rob = mix['sigma_core']
     ry_mov_res = ry_mov_all[mix['resp_core'] > 0.5]
-    out_m = mix['resp_core'] <= 0.5
     rx_static = robust(T[static, 1])
 
     tr_rows = tag_residuals_trace()
