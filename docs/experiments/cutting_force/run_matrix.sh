@@ -26,6 +26,13 @@ declare -A SETS=(
   [dob_f5.5_tool]="--hold dob $F55 --apply-to tool"
   [dobff_f5.5_tool]="--hold dob --ff 0.7 $F55 --apply-to tool"
   [dobff_limit]="--hold dob --ff 0.7 --force-limit"
+  # 驱动力与偏航力矩共用摩擦上限 μ·M·g（第 13 节）；blind 为定点保持不知道这一上限
+  [mu0.6]="--hold dob --ff 0.7 $F55 --friction-mu 0.6"
+  [mu0.3]="--hold dob --ff 0.7 $F55 --friction-mu 0.3"
+  [mu0.3_blind]="--hold dob --ff 0.7 $F55 --friction-mu 0.3 --hold-mu 0"
+  [mu0.3_assume0.2]="--hold dob --ff 0.7 $F55 --friction-mu 0.3 --hold-mu 0.2"
+  [mu0.3_assume0.4]="--hold dob --ff 0.7 $F55 --friction-mu 0.3 --hold-mu 0.4"
+  [mu0.3_f8.8]="--hold dob --ff 0.7 $F88 --friction-mu 0.3"
 )
 plan="$1"; seed="$2"; shift 2
 for c in "$@"; do
