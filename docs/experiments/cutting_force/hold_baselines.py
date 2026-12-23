@@ -4,6 +4,8 @@
 
   python3 hold_baselines.py --replay     # 离线重放整面墙 → hold_baselines.csv、hold_baselines_cuts.csv
                                          #（3 进程约 10 min）
+  python3 hold_baselines.py --gains      # 观测器的带宽、延迟拍数与速度环增益（第 12.3 节末）
+                                         # → hold_gains.csv（3 进程约 8 min；已有的行不重算）
   python3 hold_baselines.py              # 与 Gazebo 运行对照 → hold_baselines_gazebo.csv、
                                          # fig_hold_baselines.png
 
@@ -40,6 +42,7 @@ LAWS = ('P', 'PI', 'PID', 'DOB', 'DOB+FF')
 STIFFNESS = (1e4, 3e4, 1e5, 1e6)         # N/m，每个轮沿辊子轴线
 MU = (0.3, 0.6)
 ZETA = 0.1                               # 横向平移模态的阻尼比（假设）
+GAINS = ((40.0, 1), (30.0, 1), (40.0, 0), (30.0, 0))      # (ω_o rad/s, delay_steps)，首项为默认值
 FIELDS = ('source', 'hold', 'stiffness_n_m', 'mu', 'seed', 'cuts', 'peak_mean_mm', 'peak_max_mm',
           'rms_mm', 'after_peak_max_mm', 'vertical_peak_max_mm', 'slipping_pct', 'mu_used_max')
 CUTS = ('source', 'hold', 'stiffness_n_m', 'mu', 'seed', 'station', 'cut', 'orientation',
@@ -115,6 +118,32 @@ def replay(case):
                    mu_used_max=round(plant.mu_used, 3))
     print(out, flush=True)
     return out, [dict(x, **label) for x in rows]
+
+
+def gains_key(row):
+    return (row['hold'], float(row['omega_o']), int(row['delay_steps']),
+            float(row['k_in_ratio']), int(row['seed']))
+
+
+def case_key(case):
+    name, (omega_o, steps), k_in, seed = case
+    return name, omega_o, steps, k_in, seed
+
+
+def replay_gains(case):
+    """换观测器的带宽与延迟拍数重放整面墙；k_in 为真实速度环增益与标称值之比."""
+    name, (omega_o, steps), k_in, seed = case
+    kw = {} if name == 'P' else dict(observer_bandwidth=omega_o, delay_steps=steps)
+    hold, ff = ps.make_hold(name, **kw)
+    plant = ps.gazebo_plant(seed=seed, k_lin=k_in * ps.K_IN, k_ang=k_in * ps.K_IN)
+    jobs = ps.station_jobs(ic.load_plan('joint'), FEED, ramp=ic.RAMP)
+    rows = []
+    for rec in ps.simulate_wall(jobs, hold, ps.CoupledCut(ps.PluginInhomogeneity(seed)), plant,
+                                ff):
+        rows += ic.cut_rows(rec['t'], rec['along'], rec['into'], ic.cut_spans(rec))
+    out = summary(rows, hold=name, omega_o=omega_o, delay_steps=steps, k_in_ratio=k_in, seed=seed)
+    print(out, flush=True)
+    return out
 
 
 def summary(rows, **label):
@@ -199,8 +228,24 @@ def write(name, rows, fields):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.strip().split('\n')[0])
     ap.add_argument('--replay', action='store_true')
+    ap.add_argument('--gains', action='store_true')
     ap.add_argument('--jobs', type=int, default=3)
     args = ap.parse_args()
+    if args.gains:
+        cases = [(n, g, 1.0) for n in ('DOB', 'DOB+FF') for g in GAINS]
+        cases += [('DOB+FF', GAINS[0], k) for k in (0.5, 0.7, 0.85, 2.0)]
+        cases += [('DOB+FF', GAINS[1], k) for k in (0.5, 0.7)] + [('P', GAINS[0], 0.5)]
+        done = {}
+        if os.path.exists(os.path.join(HERE, 'hold_gains.csv')):        # 已有的行不重算
+            done = {gains_key(x): x for x in read('hold_gains.csv')}
+        cases = [(*c, s) for c in cases for s in SEEDS]
+        with Pool(args.jobs) as pool:
+            new = pool.map(replay_gains, [c for c in cases if case_key(c) not in done],
+                           chunksize=1)
+        done.update((gains_key(x), x) for x in new)
+        rows = [done[case_key(c)] for c in cases]
+        write('hold_gains.csv', rows, tuple(rows[0]))
+        return
     if args.replay:
         cases = [(n, None, None, s) for n in LAWS for s in SEEDS]
         cases += [('locked', k, mu, s) for k in STIFFNESS for mu in MU for s in SEEDS]

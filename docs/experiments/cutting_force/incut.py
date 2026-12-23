@@ -2,14 +2,15 @@
 """
 切割中的定点保持：过程耦合的线性分析、与 Gazebo 记录的对照（不需要 ROS / Gazebo）.
 
-  python3 docs/experiments/cutting_force/incut.py [--only timing|linear|ensemble|replay|figures]
-                                                  [--jobs 2] [--seeds 6]
+  python3 docs/experiments/cutting_force/incut.py [--jobs 2] [--seeds 6]
+      [--only timing|linear|gains|ensemble|replay|figures]
 
 1. timing：由 runs/step 的外力阶跃试验辨识里程计采样到指令生效的延迟 → loop_timing.csv；
 2. linear：切削过程的阻尼 → incut_process.csv；刀具在墙外 / 墙内的极点、灵敏度峰值、相位与
    延迟裕度、刀尖柔度，随进给、切深、velocity_tau 与回路延迟的变化 → incut_linear.csv；
    线性模型与非线性模型的数值线性化对照 → incut_linear_check.csv；快模态频率与单刀试验的
-   对照 → incut_fast_mode.csv；
+   对照 → incut_fast_mode.csv；gains：观测器带宽、反馈增益与预测拍数的扫描 → incut_gains.csv，
+   三种材料的最低稳定进给 → incut_materials.csv；
 3. replay：按规划文件离线重放整面墙（plant_sim.simulate_wall），与同种子的 Gazebo 运行逐刀
    对比 → incut_cuts.csv（逐刀）、incut_replay.csv（按配置汇总）；
 4. ensemble：横槽进给开始后刀尖偏移的平均响应，阻尼正弦拟合出周期与阻尼比，与线性预测
@@ -311,6 +312,65 @@ def linear(pool):
                          **{f'model_{k}_hz': r(m[0], 1) for k, m in zip(key, pred)},
                          **{f'model_{k}_damping': r(m[1]) for k, m in zip(key, pred)}))
     write_csv('incut_fast_mode.csv', rows)
+
+
+def _gain_case(args):
+    """一组增益：刀具在墙外与切割中的裕度，以及几种偏离标称的工况下的最大极点模."""
+    kp, omega_o, steps = args
+    law = dict(kp=(kp * ps.KP[1] / ps.KP[2], kp), omega_o=omega_o, delay_steps=steps)
+    row = dict(kp_yaw=kp, omega_o=omega_o, delay_steps=steps)
+    w = FREQ
+    for label, plant in (('out', {}), ('5p5', dict(feed=0.0055)), ('2p5', dict(feed=0.0025))):
+        loop = ps.HoldLoop('DOB', **law, **plant)
+        rho = max(abs(loop.poles()))
+        row[f'{label}_pole'] = r(rho, 4)
+        if rho < 1.0:
+            L, G = loop.frequency(w)
+            row[f'{label}_Ms'] = r(np.abs(1.0 / (1.0 + L)).max(), 2)
+            row[f'{label}_compliance_mm_per_N'] = r(G.max() if label == 'out' else np.interp(
+                2 * math.pi * 0.15, w, G), 2)
+        else:
+            row[f'{label}_Ms'] = row[f'{label}_compliance_mm_per_N'] = ''
+    for label, plant in (('0p5mm_s', dict(feed=0.0005)), ('1mm_s', dict(feed=0.001)),
+                         ('k_in_half', dict(feed=0.0055, k_in=0.5 * ps.K_IN)),
+                         ('tau_0p1', dict(feed=0.0055, tau=0.1)),
+                         ('material_1p5', dict(feed=0.0055, gain=1.5))):
+        row[f'{label}_pole'] = r(max(abs(ps.HoldLoop('DOB', **law, **plant).poles())), 4)
+    return row
+
+
+def _material_case(args):
+    """一种材料：静力学进给上限处的极点，以及使线性回路稳定的最低进给."""
+    name, law, feeds = args
+    gain = cf.MATERIALS[name] / cf.MATERIALS['brick']
+
+    def rho(v):
+        return max(abs(ps.HoldLoop(law, feed=v, gain=gain).poles()))
+    grid = np.geomspace(1e-4, 0.06, 400)
+    unstable = [v for v in grid if rho(v) >= 1.0]
+    lowest = r(1e3 * max(unstable, default=0.0), 2)
+    row = dict(material=name, controller=law,       # 搜索范围 0.1–60 mm/s
+               lowest_stable_feed_mm_s='>60' if unstable and unstable[-1] == grid[-1] else lowest)
+    for label, v in feeds.items():
+        loop = ps.HoldLoop(law, feed=v, gain=gain)
+        p = max(abs(loop.poles()))
+        row.update({f'{label}_mm_s': r(1e3 * v, 2), f'{label}_pole': r(p, 4),
+                    f'{label}_Ms': r(np.abs(1.0 / (1.0 + loop.frequency(FREQ)[0])).max(), 2)
+                    if p < 1.0 else ''})
+    return row
+
+
+def gains(pool):
+    cases = [(kp, float(w), n) for n in (1, 0) for kp in (2.0, 3.0, 4.0, 5.0, 6.0, 8.0)
+             for w in (15, 20, 25, 30, 40, 60)]
+    write_csv('incut_gains.csv', pool.map(_gain_case, cases, chunksize=1))
+    cases = []
+    for name in cf.MATERIALS:
+        blade = cf.BladeParams.for_material(name)
+        feeds = {k: cf.feed_limit(blade, power_fraction=0.67, mu=0.3, friction_margin=m).feed
+                 for k, m in (('limit', 1.5), ('limit_without_margin', 1.0))}
+        cases += [(name, law, feeds) for law in ('DOB', 'P')]
+    write_csv('incut_materials.csv', pool.map(_material_case, cases, chunksize=1))
 
 
 def moment_peak(path):
@@ -803,7 +863,8 @@ def station_cut_start():
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.strip().split('\n')[0])
-    ap.add_argument('--only', default='', help='timing | linear | replay | ensemble | figures')
+    ap.add_argument('--only', default='',
+                    help='timing | linear | gains | replay | ensemble | figures')
     ap.add_argument('--jobs', type=int, default=2)
     ap.add_argument('--seeds', type=int, default=6, help='离线重放的种子数（1、2 与 Gazebo 配对）')
     ap.add_argument('--variants', nargs='*', default=[], help='只重放这些变体（与 --only replay 合用）')
@@ -813,6 +874,8 @@ def main():
             timing(pool)
         if args.only in ('', 'linear'):
             linear(pool)
+        if args.only in ('', 'gains'):
+            gains(pool)
         if args.only in ('', 'replay'):
             replay_all(pool, args.seeds, args.variants)
     if args.only in ('', 'ensemble'):

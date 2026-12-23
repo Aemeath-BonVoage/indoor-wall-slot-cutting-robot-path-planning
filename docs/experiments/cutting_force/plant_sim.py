@@ -763,11 +763,12 @@ class HoldLoop:
     两轴（y、ψ）定点保持的离散闭环：linear_plant + 运行时控制律的状态空间.
 
     控制律用的是里程计（输出矩阵 C = measurement()），刀尖的偏移按真实位姿计算。
-    dead_time 为里程计采样到指令生效的延迟（秒，可以超过一个周期）。回路可以在偏航指令处
-    断开（横向轴保持闭环），给出单回路的 L_ψ；刀具不在墙内时它就是单轴的偏航回路。
+    dead_time 为里程计采样到指令生效的延迟（秒，可以超过一个周期），delay_steps 为观测器按几拍
+    延迟做预测（运行时为 1）。回路可以在偏航指令处断开（横向轴保持闭环），给出单回路的 L_ψ；刀具不在墙内时它就是单轴的偏航回路。
     """
 
-    def __init__(self, name='DOB', dead_time=DEAD_TIME, omega_o=40.0, kp=KP[1:], **plant):
+    def __init__(self, name='DOB', dead_time=DEAD_TIME, omega_o=40.0, kp=KP[1:], delay_steps=1,
+                 **plant):
         A, B, E = linear_plant(**plant)
         model = do.AxisModel(K_IN, T)
         self.ctrl = []
@@ -775,7 +776,8 @@ class HoldLoop:
             c = do.AxisP(k) if name == 'P' else \
                 do.AxisPID(*do.pi_triple_pole(K_IN), 0.0, T) if name == 'PI' else \
                 do.AxisPID(*do.pid_pole_placement(K_IN, 0.4 * K_IN), T) if name == 'PID' else \
-                do.AxisDOB(model, k, 0.0, gain=do.bandwidth_gain(model, omega_o))
+                do.AxisDOB(model, k, 0.0, gain=do.bandwidth_gain(model, omega_o),
+                           delay_steps=delay_steps)
             self.ctrl.append(do.state_space(c))
         self.lag = int(dead_time / T + 1e-9)            # 整拍部分
         frac = max(dead_time - self.lag * T, 0.0)
