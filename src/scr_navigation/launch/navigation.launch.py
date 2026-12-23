@@ -16,7 +16,7 @@ def generate_launch_description():
     map_file = LaunchConfiguration('map')
     params_file = LaunchConfiguration('params_file')
     rviz_config = os.path.join(pkg_share, 'config', 'nav2_simple.rviz')
-    
+
     # 初始位姿参数
     initial_pose_x = LaunchConfiguration('initial_pose_x')
     initial_pose_y = LaunchConfiguration('initial_pose_y')
@@ -39,19 +39,19 @@ def generate_launch_description():
         default_value=os.path.join(pkg_share, 'config', 'nav2_params.yaml'),
         description='Full path to nav2 params file'
     )
-    
+
     declare_initial_pose_x = DeclareLaunchArgument(
         'initial_pose_x',
         default_value='0.0',
         description='Initial pose X coordinate'
     )
-    
+
     declare_initial_pose_y = DeclareLaunchArgument(
         'initial_pose_y',
         default_value='0.0',
         description='Initial pose Y coordinate'
     )
-    
+
     declare_initial_pose_yaw = DeclareLaunchArgument(
         'initial_pose_yaw',
         default_value='0.0',
@@ -94,7 +94,7 @@ def generate_launch_description():
         output='screen',
         condition=IfCondition(LaunchConfiguration('rviz'))
     )
-    
+
     # 自动设置初始位姿节点
     initial_pose_node = Node(
         package='scr_navigation',
@@ -108,7 +108,7 @@ def generate_launch_description():
         ],
         output='screen'
     )
-    
+
     # 延迟启动初始位姿设置（等待Nav2和TF完全启动）
     delayed_initial_pose = TimerAction(
         period=6.0,

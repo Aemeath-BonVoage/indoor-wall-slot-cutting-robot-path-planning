@@ -8,7 +8,7 @@ from ament_index_python.packages import get_package_share_directory
 
 def generate_launch_description():
     pkg_share = get_package_share_directory('scr_navigation')
-    
+
     slam_params_file = os.path.join(pkg_share, 'config', 'slam_toolbox.yaml')
     rviz_config = os.path.join(pkg_share, 'config', 'slam.rviz')
 
