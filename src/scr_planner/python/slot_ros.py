@@ -88,7 +88,8 @@ def build_markers(plan, scene, wall, robot, stamp, executed=None):
         a.header.frame_id, a.header.stamp = frame, stamp
         a.pose.position.x, a.pose.position.y, a.pose.position.z = st.pose[0], st.pose[1], 0.05
         import math
-        a.pose.orientation.z, a.pose.orientation.w = math.sin(st.pose[2] / 2), math.cos(st.pose[2] / 2)
+        a.pose.orientation.z = math.sin(st.pose[2] / 2)
+        a.pose.orientation.w = math.cos(st.pose[2] / 2)
         a.scale.x, a.scale.y, a.scale.z = 0.25, 0.03, 0.03
         a.color.r, a.color.g, a.color.b, a.color.a = c
         out.markers.append(a)

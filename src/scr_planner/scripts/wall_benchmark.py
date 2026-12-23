@@ -15,6 +15,10 @@
 用法（仓库根目录，先 colcon build --packages-select scr_planner）:
   PYTHONUNBUFFERED=1 python3 src/scr_planner/scripts/wall_benchmark.py
   python3 src/scr_planner/scripts/wall_benchmark.py --plot-only   # 只由已有 CSV 重画图
+  python3 src/scr_planner/scripts/wall_benchmark.py --self-check  # 带规范的路线是否自交
+
+“横槽 ≤ 50 cm”只是行业做法（未核对到国标原文），而它又是最常被违反的一条，所以另外统计去掉
+这一条之后的违规墙数，写入 wall_rule_sensitivity.csv（完全由 wall_results.csv 算出）。
 
 --plot-only 读取 --out 下的 wall_results.csv / wall_summary.csv，按同一种子重新生成场景，
 只重新规划图中的三个示例场景（并核对其指标与 CSV 一致），输出 wall_comparison.png / .pdf
@@ -114,6 +118,41 @@ def _num(v):
     return int(f) if f.is_integer() else f
 
 
+def rule_sensitivity(rows, out):
+    """各方法的违规墙数：全部规则 / 不计“横槽 ≤ 50 cm” / 只违反这一条."""
+    table = []
+    for m in METHODS:
+        for wall in ('partition', 'load_bearing', 'all'):
+            rs = [r for r in rows if r['method'] == m and wall in (r['wall'], 'all')]
+            found = [r for r in rs if r['found']]
+            rest = [r for r in found
+                    if any(r[k] > 0 for k in VIOLATION_KEYS if k != 'horizontal_too_long')]
+            bad = [r for r in found if any(r[k] > 0 for k in VIOLATION_KEYS)]
+            table.append(dict(method=m, wall=wall, n=len(rs), violating=len(bad),
+                              violating_without_50cm_rule=len(rest),
+                              only_50cm_rule=len(bad) - len(rest)))
+    with open(os.path.join(out, 'wall_rule_sensitivity.csv'), 'w', newline='') as f:
+        w = csv.DictWriter(f, fieldnames=list(table[0].keys()))
+        w.writeheader()
+        w.writerows(table)
+    print('\n去掉“横槽 ≤ 50 cm”（行业做法）后的违规墙数')
+    for d in table:
+        print('  ', d)
+
+
+def self_check(args, cpp):
+    """重新规划全部场景，统计带规范的路线中自交（task_plan.self_conflicts）的条数.
+
+    自交不在 WallScene.violations 的分项里：分段搜索的状态不记得走过哪里，理论上可能自交。
+    """
+    from task_plan import self_conflicts
+    scenes, _ = make_scenes(args, cpp)
+    routes = [cpp.plan(s.grid(True), s.start, s.goal, **s.params(rules=True)) for s in scenes]
+    found = [r for r in routes if r['ok']]
+    print(f'带规范的路线 {len(found)} 条，自交 '
+          f'{sum(self_conflicts(r["corners"]) > 0 for r in found)} 条')
+
+
 def plot_only(args, ref, cpp):
     """由已提交的 CSV 重画图：只重新规划示例场景，并核对指标与 CSV 一致."""
     with open(os.path.join(args.out, 'wall_results.csv'), encoding='utf-8') as f:
@@ -138,6 +177,7 @@ def plot_only(args, ref, cpp):
                     assert abs(float(got[k]) - float(ref_row[k])) < 1e-6, \
                         f'scene {i} {m} {k}: {got[k]} != {ref_row[k]}'
         print(f'示例场景 {i}：重新规划的指标与 wall_results.csv 一致')
+    rule_sensitivity(rows, args.out)
     plot(scenes, paths, rows, summary, args.out)
 
 
@@ -149,10 +189,13 @@ def main():
     ap.add_argument('--out', default=os.path.join(REPO, 'docs', 'experiments', 'cpp_planner'))
     ap.add_argument('--no-python', action='store_true', help='跳过第一版规划器（快速调试）')
     ap.add_argument('--plot-only', action='store_true', help='只由已有 CSV 重画图')
+    ap.add_argument('--self-check', action='store_true', help='只检查带规范的路线是否自交')
     args = ap.parse_args()
 
     import improved_astar as ref  # noqa: E402  第一版规划器
     cpp = OrientedAStar()
+    if args.self_check:
+        return self_check(args, cpp)
     if args.plot_only:
         return plot_only(args, ref, cpp)
     scenes, discarded = make_scenes(args, cpp)
@@ -170,7 +213,8 @@ def main():
             feasible = int(bool((plain[y0:y1 + 1, x] < 253).all()))
             assert feasible == int(out['cpp_rules'][2]['ok']), f'scene {i}: feasibility mismatch'
         for m, (cells, t, r) in out.items():
-            row = dict(scene=i, rule_feasible=feasible, wall='load_bearing' if sc.load_bearing else 'partition',
+            row = dict(scene=i, rule_feasible=feasible,
+                       wall='load_bearing' if sc.load_bearing else 'partition',
                        width_cm=sc.width, start=sc.start, goal=sc.goal, task=sc.goal_label,
                        method=m, time_ms=round(t, 3),
                        expansions=r['expansions'] if r else np.nan, **metrics(sc, cells))
@@ -201,7 +245,8 @@ def main():
                      compliant=sum(r['compliant'] for r in rs),
                      violating=sum(r['found'] and not r['compliant'] for r in rs),
                      no_path=sum(not r['found'] for r in rs),
-                     length_cm_mean=round(np.mean([r['length_cm'] for r in found]), 1) if found else '',
+                     length_cm_mean=(round(np.mean([r['length_cm'] for r in found]), 1)
+                                     if found else ''),
                      turns_mean=round(np.mean([r['turns'] for r in found]), 2) if found else '',
                      time_ms_median=round(float(np.median([r['time_ms'] for r in rs])), 3),
                      time_ms_max=round(float(np.max([r['time_ms'] for r in rs])), 3))
@@ -227,6 +272,7 @@ def main():
         print(f'\n同一问题（只避障）{len(both)} 个场景：第一版规划器 J 更差 {worse}，更好 {better}，'
               f'转弯更多 {more_turns}；加速比中位 {np.median(speed):.0f}x')
 
+    rule_sensitivity(rows, args.out)
     plot(scenes, paths, rows, summary, args.out)
 
 

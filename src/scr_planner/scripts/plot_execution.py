@@ -29,7 +29,6 @@ def main():
     plan = yaml.safe_load(open(os.path.join(run, 'slot_plan.yaml'), encoding='utf-8'))
     trace = list(csv.DictReader(open(os.path.join(run, 'tool_trace.csv'))))
     stations = list(csv.DictReader(open(os.path.join(run, 'stations.csv'))))
-    depth = plan['slot_spec']['depth']
     robot = sp.RobotModel()
 
     fig = fs.figure(width='double', height=4.6)

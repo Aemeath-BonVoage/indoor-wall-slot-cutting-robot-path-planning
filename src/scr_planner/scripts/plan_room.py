@@ -3,7 +3,7 @@
 """离线房间规划（不需要 ROS）：房间任务 YAML → 房间级方案 + 每面墙的规划文件.
 
   python3 src/scr_planner/scripts/plan_room.py <room_task.yaml> <out_dir>
-      [--method=optimal|nearest|fixed] [--time-model=traj_v1|...]
+      [--method=optimal|nearest|fixed] [--time-model=traj_v1|...] [--no-negotiate]
   python3 src/scr_planner/scripts/plan_room.py --generate=<seed> <room_task.yaml>
 
 输出目录：
@@ -12,6 +12,7 @@
   wall_<name>.yaml     每面墙的规划文件，格式与 plan_wall_slots.py 的输出相同，执行器可逐面墙
                        直接执行（先把任务执行器的定位标记参数设为该墙的入口标记）
 
+--no-negotiate：某面墙的几条槽互相堵死时不使用协商式布线，直接转替代方案。
 --generate：按种子生成一个随机房间任务（room_gen.residential_room）并写成 YAML。
 方法说明见 python/room_plan.py 与 docs/experiments/room_planning。
 """
@@ -59,6 +60,7 @@ def main():
     if len(args) < 2:
         print(__doc__)
         sys.exit(1)
+    tp.NEGOTIATE = '--no-negotiate' not in sys.argv
     plan, (summary, files) = plan_file(args[0], kw.get('method'), kw.get('time-model'))
     os.makedirs(args[1], exist_ok=True)
     with open(os.path.join(args[1], 'room_plan.yaml'), 'w', encoding='utf-8') as f:

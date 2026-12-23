@@ -161,6 +161,38 @@ def test_cover_count_is_minimal():
         assert n == m
 
 
+def test_set_cover_partition_is_minimal_and_complete(planner, scenes):
+    """最小集合覆盖基线：站数等于覆盖下界、不多于 DP 与半开窗口的贪心，且切掉全部槽线."""
+    saved = 0
+    for scene, meta, su in scenes:
+        rule = sp.plan_routes(scene, ROBOT, planner)
+        if any(s.status != 'success' for s in rule):
+            continue
+        plans = {p: sp.assemble_plan(rule, WALL, ROBOT, p, 'sweep', su, TM)
+                 for p in ('cover', 'greedy', 'dp')}
+        n = {p: len(x.stations) for p, x in plans.items()}
+        pieces = [s.cut_path for s in rule]
+        intervals = [(min(a[0], b[0]), max(a[0], b[0]))
+                     for c in pieces for a, b in zip(c[:-1], c[1:])]
+        assert n['cover'] == tp._cover_count(intervals, ROBOT.window_width)
+        assert n['cover'] <= n['dp'] and n['cover'] <= n['greedy']
+        saved += n['cover'] < n['greedy']
+        starts = [w[0] for w in sp.partition_cover(pieces, ROBOT)]
+        assert all(b - a > ROBOT.window_width - 1e-9 for a, b in zip(starts[:-1], starts[1:]))
+        assert sum(st.cut_length for st in plans['cover'].stations) == \
+            pytest.approx(plans['cover'].length, abs=1e-5)
+        _check_plan(plans['cover'], scene, WALL)
+        assert plans['dp'].prediction['t_total'] <= plans['cover'].prediction['t_total'] + 0.1
+    assert saved >= 1
+
+
+def test_unknown_partition_is_rejected():
+    slot = sp.Slot('t', 'success', cut_path=sp.corners_to_m([(100, 30), (140, 30)]))
+    assert sp.assemble_plan([slot], WALL, ROBOT, 'cover').stations
+    with pytest.raises(ValueError):
+        sp.assemble_plan([slot], WALL, ROBOT, 'unknown')
+
+
 def test_sweep_travel_and_centre_placement_are_optimal():
     rng = random.Random(3)
     for _ in range(200):
@@ -188,11 +220,13 @@ def test_sweep_travel_and_centre_placement_are_optimal():
 
 # --- joint planner ------------------------------------------------------------------
 def test_joint_never_worse_compliant_and_above_lower_bound(planner, scenes):
+    """第一阶段（逐条规划）的性质；第二阶段的测试在 test_multi_route.py."""
     better = 0
     for scene, meta, su in scenes:
         cur = sp.plan_task(scene, WALL, ROBOT, planner, start_u=su, tm=TM)
         st = {}
-        slots, plan = tp.joint_routes(scene, WALL, ROBOT, planner, TM, su, stats=st)
+        slots, plan = tp.joint_routes(scene, WALL, ROBOT, planner, TM, su, stats=st,
+                                      negotiate=False)
         lb = tp.lower_bound(scene, ROBOT, planner, TM, su)
         assert lb is not None                    # every task is routable on its own
         if cur.status == 'success':
@@ -321,7 +355,7 @@ def test_joint_and_lower_bound_with_cut_length_term(planner, scenes):
     checked = 0
     for scene, meta, su in scenes[:16]:
         cur = sp.plan_task(scene, WALL, ROBOT, planner, start_u=su, tm=TM_TRAJ)
-        slots, plan = tp.joint_routes(scene, WALL, ROBOT, planner, TM_TRAJ, su)
+        slots, plan = tp.joint_routes(scene, WALL, ROBOT, planner, TM_TRAJ, su, negotiate=False)
         lb = tp.lower_bound(scene, ROBOT, planner, TM_TRAJ, su)
         lb0 = tp.lower_bound(scene, ROBOT, planner, no_feed, su)
         assert lb is not None and lb0 is not None

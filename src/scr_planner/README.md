@@ -10,8 +10,9 @@
   - 弯曲半径 r：与弯相邻的直线段 ≥ r（两弯之间 ≥ 2r），且半径 r 的弯管圆弧不碰障碍。
 - **接口**：C 接口 `include/scr_planner/c_api.h`，Python ctypes 封装 `python/scr_planner_py.py`。
 - **`python/wall_rules.py`**：开槽规范常量（逐条标注来源：国标 / 参照 / 行业 / 假设）、规则 → 栅格与搜索参数、独立的合规检查、随机墙面场景生成。
-- **`python/slot_plan.py`**：开槽任务规划。槽线限制在机械臂可切高度带内；按机械臂每站 12 cm 的可切宽度划分停靠站（每条槽单独贪心 / 合并贪心 / 合并动态规划）；访问顺序（逐条槽 / 一维最优扫掠）；每站的机械臂切割点（每刀只动一个轴，刀片 0° / 90°）；由 Gazebo 执行记录标定的时间模型，标定结果保存为命名预设 `TIME_MODELS`（见下文）。
-- **`python/task_plan.py`**：任务级联合规划。在分段 A\* 中加入按停靠站窗口划分的列代价，使拐点落在窗口边界上，搜索多个窗口偏移并保留规范代价最优的路线作候选，以预测执行时间为目标选择；多条槽互相阻挡时尝试其他规划顺序；时间下界证书；Lee 迷宫布线基线与独立的规范检查。
+- **`python/slot_plan.py`**：开槽任务规划。槽线限制在机械臂可切高度带内；按机械臂每站 12 cm 的可切宽度划分停靠站（每条槽单独贪心 / 合并后最小集合覆盖 / 合并动态规划；动态规划在“全部槽共用同一组窗口边界”的前提下精确）；访问顺序（逐条槽 / 一维最优扫掠）；每站的机械臂切割点（每刀只动一个轴，刀片 0° / 90°）；由 Gazebo 执行记录标定的时间模型，标定结果保存为命名预设 `TIME_MODELS`（见下文）。
+- **`python/task_plan.py`**：任务级联合规划。在分段 A\* 中加入按停靠站窗口划分的列代价，使拐点落在窗口边界上，搜索多个窗口偏移并保留规范代价最优的路线作候选，以预测执行时间为目标选择；多条槽互相阻挡时尝试其他规划顺序，仍无解时转入第二阶段（下一条）；时间下界证书；Lee 迷宫布线基线与独立的规范检查 `plan_violations`（单槽规范、高度带、槽间间距、他槽线盒、弯管圆弧对其他槽的净空、自交）。
+- **`python/multi_route.py`**：第二阶段。`negotiated_routes` 是协商式布线：全部槽同时存在，侵入彼此间距区按逐轮上涨的价格付费（PathFinder 的思路），墙面障碍与开槽规范始终是硬约束，结果通过独立检查后才返回；`RouteClasses` 证明某些墙不可能有合规方案（每条槽的合规走法按绕过对方端点的哪一侧分类，任何搭配都必然相交）；`solve` 把两者合起来，结论为 `solved` / `infeasible` / `unknown`。
 - **`python/wall_gen.py`**：随机住宅墙面生成器（承重 / 非承重、门窗、梁柱、常见点位高度、强弱电间距、1–4 条槽），由整数种子完全确定。
 
 ## 搜索参数（`SearchParams`，Python 关键字参数同名）
@@ -27,15 +28,20 @@
 | `allow_unknown` / `obstacle_threshold` | true / 253 | 255 是否可通行；≥ 阈值的格不可通行 |
 | `goal_tolerance_cells` | 0 | 终点被占时在此半径内找最近可通行格 |
 | `timeout_s` / `max_expansions` | 0 / 0 | 超时 / 扩展上限，0 为不限 |
+| `step_cost_pos` / `step_cost_neg` / `through_cost_x` / `run_cost_x` | 空 | 横移的列代价（站感知选线），见 `oriented_astar.hpp` |
+| `cell_cost` | 空 | 与栅格同大小的逐格附加代价（浮点，≥ 0），进入该格与弯管圆弧占到该格时累加；协商式布线用它表示间距区的价格。为空时搜索结果与没有这一层时逐位相同 |
 
 ## 用法：离线规划 → 逐站执行
 
 ```bash
 # 离线规划（不需要 ROS）：槽线、停靠站（按执行顺序）、每站机械臂点、预测时间
 python3 src/scr_planner/scripts/plan_wall_slots.py src/scr_planner/config/wall_task_room3_south.yaml /tmp/plan.yaml \
-    [--routes=rule|joint] [--partition=dp|greedy|per_slot] [--order=sweep|slot_by_slot] \
-    [--time-model=traj_v1|align_v3|align_v2|align_v1]
-# --routes=joint：槽线与停靠站联合规划（每面墙规划耗时中位约 0.4 s，最长约 5.5 s），输出格式不变
+    [--routes=rule|joint] [--partition=dp|cover|greedy|per_slot] [--order=sweep|slot_by_slot] \
+    [--time-model=traj_v1|align_v3|align_v2|align_v1] [--no-negotiate]
+# --routes=joint：槽线与停靠站联合规划，输出格式不变。逐条规划可解的墙耗时中位约 0.6 s、最长约
+#   10 s；几条槽互相堵死时自动转入协商式布线，中位约 18 s、最长约 1 min
+# --partition=cover：最少停靠站（最小集合覆盖），用作对照
+# --no-negotiate：关闭协商式布线（也可在任务文件中写 options.negotiate: false）
 # --time-model：预测时间所用的预设，默认 traj_v1；也可在任务文件 options.time_model 中指定
 
 # 执行（行为树执行器 /execute_slot_plan，需先 ros2 launch scr_bringup sim_nav.launch.py）；--dry-run-gap 为空切
@@ -58,7 +64,7 @@ ros2 run scr_planner wall_slot_planner_node.py --ros-args \
 
 ## 无合规方案时的替代方案与房间级规划
 
-多条槽互相挡住、联合规划找不到合规方案时，`plan_alternatives.py` 不放松开槽规范，而是改任务本身，按对施工的改动从小到大给出替代方案，并附代价（折算的人工分钟，单价为假设）：
+多条槽互相挡住、联合规划（含协商式布线）找不到合规方案时，`plan_alternatives.py` 不放松开槽规范，而是改任务本身，按对施工的改动从小到大给出替代方案，并附代价（折算的人工分钟，单价为假设）：
 
 | 级别 | 做法 | 对施工的改变 |
 |---|---|---|
@@ -69,8 +75,11 @@ ros2 run scr_planner wall_slot_planner_node.py --ros-args \
 ```python
 import plan_alternatives as pa
 plan, alt, alts = pa.plan_with_fallback(scene, wall, robot, planner)   # 原任务可行时 alt.changes 为空
-pa.diagnose(scene, robot, planner)      # 无解原因：最小冲突集、放松哪条规则才可行
+pa.diagnose(scene, robot, planner)      # 逐条规划为什么失败：最小冲突集、放松哪条规则才可行
 pa.check(alt, scene, robot)             # 独立合规检查（应全为 0）
+
+import multi_route as mr
+mr.RouteClasses(scene, robot).infeasible   # True：已证明无解；False：不能下结论
 ```
 
 `room_plan.py` 把规划扩展到一个房间：每面墙的方案（无解时取替代方案）、墙的访问顺序、每面墙的扫掠方向与入口标记、墙间转场时间（Nav2 实测拟合 + 首次精对位），以及跨墙角回路（墙角过线或走地，线管保持连续）。顺序问题是每簇两个节点的广义旅行商问题，用子集动态规划精确求解。
@@ -80,6 +89,7 @@ pa.check(alt, scene, robot)             # 独立合规检查（应全为 0）
 python3 src/scr_planner/scripts/plan_room.py src/scr_planner/config/room_task_room3.yaml /tmp/room3
 # 随机房间任务（room_gen.residential_room）
 python3 src/scr_planner/scripts/plan_room.py --generate=7 /tmp/room7.yaml
+# --no-negotiate：不用协商式布线，直接转替代方案（每面几条槽互相堵死的墙可少用约 20 s）
 ```
 
 `wall_<name>.yaml` 与 `plan_wall_slots.py` 的输出格式相同，执行器可逐面墙执行；其中 `marker_u` 为该墙的入口标记，执行前需把任务执行器的 `marker_x / marker_y` 设为它在 map 中的位置。房间任务文件的格式见 `config/room_task_room3.yaml`。方法、400 面墙基准中无解墙面的诊断与 200 个随机房间的对比见 [房间级规划报告](../../docs/experiments/room_planning/README.md)；相关脚本为 `infeasible_walls_benchmark.py`、`room_planning_benchmark.py`、`room_planning_report.py`。
@@ -91,6 +101,7 @@ python3 src/scr_planner/scripts/plan_room.py --generate=7 /tmp/room7.yaml
 | 预设 | 标定数据 | 方法 | `t_settle` | `v_strafe` | `t_point` |
 |---|---|---|---|---|---|
 | `traj_v1`（默认，`TimeModel()`） | 当前默认执行路径：同 `align_v3`，机械臂为连续轨迹，`v_feed` = 0.05 m/s，4 次运行 44 站（[报告](../../docs/experiments/arm_trajectory/README.md)） | 分阶段，切割阶段对点数回归、进给取指令值（`traj`） | 4.77 s | 0.1036 m/s | 0.501 s |
+| `cut_brick_v1` | 带切割力的切割参数（烧结砖，`v_feed` = 0.0055 m/s，定点保持为扰动观测器 + 前馈），4 次运行 44 站（[报告](../../docs/experiments/cutting_force/README.md)） | 同 `traj_v1` | 4.86 s | 0.0972 m/s | 5.134 s |
 | `align_v3` | 行为树 + 标记地图 + 横移比例估计 + 横移前回观测位姿，机械臂逐点执行，4 次运行 44 站 | 分阶段，切割阶段回归（`phases-reg`） | 4.70 s | 0.0971 m/s | 2.030 s |
 | `align_v2` | 行为树改造之前、精对位第二版，3 次运行 33 站 | 分阶段估计（`phases`） | 2.83 s | 0.0984 m/s | 2.049 s |
 | `align_v1` | 第一版精对位，4 次运行 54 站 | 整体最小二乘 | 4.40 s | 0.0945 m/s | 2.034 s |
@@ -110,7 +121,7 @@ python3 src/scr_planner/scripts/calibrate_time_model.py <run_dir> [<run_dir> ...
 
 `align_v1`、`align_v2` 的数据来自早期配置（`/odom` 为真值），在当前默认路径上 `align_v2` 每次运行低估 18–21 s，只用于复现此前的报告；`align_v3` 的数据来自沿墙精度实验中默认配置的 4 次运行，在 5 次未参与标定的运行（含联合规划与规则路线）上各站之和的误差为 −1.7 … +0.7 s。执行路径或仿真配置改变后应用新的执行记录重新标定。标定、样本外检验与联合规划的 Gazebo 执行见 [plan_validation](../../docs/experiments/plan_validation/README.md)，标定方法的演变见 [技术报告](../../docs/report/README.md#91-时间模型的标定) 6.4 节。
 
-其他脚本：`wall_benchmark.py`（规划器与施工规范的随机墙面对比）、`station_order_benchmark.py`（停靠站划分与顺序的离线对比）、`task_planning_benchmark.py` / `task_planning_report.py`（联合规划的批量基准与统计，见 [报告](../../docs/experiments/task_planning/README.md)）、`plot_execution.py` / `plot_station_order.py`（作图）。
+其他脚本：`wall_benchmark.py`（规划器与施工规范的随机墙面对比）、`station_order_benchmark.py`（停靠站划分与顺序的离线对比）、`task_planning_benchmark.py` / `task_planning_report.py`（联合规划的批量基准与统计，见 [报告](../../docs/experiments/task_planning/README.md)；`--no-negotiate` 复现引入第二阶段之前的数据，`--feeds nearest` 改用就近引线）、`two_stage_report.py`（第二阶段、已发表基线与按总体的最优性证书）、`shared_window_check.py`（停靠站 DP 的“共用窗口边界”假设损失多少）、`plot_execution.py` / `plot_station_order.py`（作图）。
 
 ## 测试
 
@@ -119,8 +130,9 @@ colcon build --packages-select scr_planner
 colcon test --packages-select scr_planner && colcon test-result --verbose
 ```
 
-- `test/test_oriented_astar.cpp`（gtest）：基本行为、各项规范约束，以及在 400 张随机栅格、随机规则组合上与独立实现的逐格 Dijkstra 比较最优值；
+- `test/test_oriented_astar.cpp`（gtest）：基本行为、各项规范约束，以及在 400 张随机栅格、随机规则组合上与独立实现的逐格 Dijkstra 比较最优值；列代价与逐格代价层各另有 300 张随机栅格的对照；
 - `test/test_task_plan.py`（pytest）：墙面生成器、联合规划不劣于规则路线且不低于下界、Lee 布线对照；
+- `test/test_multi_route.py`（pytest）：扩展后的合规检查（圆弧净空的规划顺序判定与全排列枚举一致、自交）、协商式布线解出逐条规划无解的墙且结果确定、已解墙面逐格不变、无解证明所用的可达类别与逐格搜索一致、合规方案都满足证明的条件、就近引线；
 - `test/test_room_plan.py`（pytest）：替代方案的合规性与排序、走地竖槽的长度、地面最短路、子集动态规划与全枚举一致、房间生成可复现、跨墙角回路的连续性、room3 房间任务的规划文件可被执行器解析；
 - `test/test_slot_plan.py`（pytest）：停靠站覆盖、动态规划划分不劣于贪心、扫掠顺序与暴力枚举一致、单轴切割、规划文件读写、规划文件的解析与补偿公式（`scr_arm_controller/slot_execution.py`）、时间模型预设。
 

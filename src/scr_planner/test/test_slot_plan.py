@@ -318,7 +318,8 @@ def test_sweep_order_minimises_travel():
     import itertools
     rng = random.Random(4)
     for _ in range(100):
-        sts = [sp.Station(k, 0, 0, rng.uniform(0, 3), (0, 0, 0)) for k in range(rng.randrange(1, 7))]
+        sts = [sp.Station(k, 0, 0, rng.uniform(0, 3), (0, 0, 0))
+               for k in range(rng.randrange(1, 7))]
         start = rng.uniform(-0.5, 3.5)
         order = sp.order_stations(sts, start)
 

@@ -11,9 +11,9 @@
   fig_transit_model.png（及同名 PDF，样式见 docs/figstyle）
 并把报告正文引用的数字打印到终端。
 
-统计口径与 task_planning_report.py 相同：配对差值 d = T_A − T_B，Wilcoxon 符号秩检验
-（双侧，|d| < 0.05 s 视为持平并剔除），效应量为配对秩二列相关，均值的 95 % 置信区间来自
-配对 bootstrap（10000 次，种子 0）。
+统计口径与 task_planning_report.py 相同：配对差值 d = T_A − T_B，|d| < 0.05 s 视为持平，均值的
+95 % 置信区间来自配对 bootstrap（10000 次，种子 0）。最优方案是精确解，其他方法的顺序都在它的
+候选集合里，按构造不会更慢，所以不做显著性检验。
 """
 import csv
 import os
@@ -43,7 +43,8 @@ CAUSE_EN = {'staircase_in_band': 'Staircase\nroutes', 'band_only': 'Reach band\n
 METHODS = ('fixed', 'nearest', 'fixed_order_best_dir', 'best_order_fixed_dir', 'optimal')
 METHOD_EN = {'fixed': 'Fixed order', 'nearest': 'Nearest neighbour',
              'fixed_order_best_dir': 'Fixed order, best directions',
-             'best_order_fixed_dir': 'Best order, fixed directions', 'optimal': 'Exact (subset DP)'}
+             'best_order_fixed_dir': 'Best order, fixed directions',
+             'optimal': 'Exact (subset DP)'}
 METHOD_ROLE = {'fixed': 'baseline', 'nearest': 'alt', 'fixed_order_best_dir': 'alt2',
                'best_order_fixed_dir': 'alt3', 'optimal': 'proposed'}
 
@@ -227,8 +228,8 @@ def plot_fallback_example(W, out, seed=None):
     pl, robot = OrientedAStar(), sp.RobotModel()
     wall = sp.WallFrame((0.0, 0.0), (6.0, 0.0))
     if seed is None:
-        seed = next(int(w['seed']) for w in W if int(w['slots']) == 2 and w['best_tier'] == 'refeed'
-                    and w['alternatives'] >= 3)
+        seed = next(int(w['seed']) for w in W if int(w['slots']) == 2 and
+                    w['best_tier'] == 'refeed' and w['alternatives'] >= 3)
     scene, _ = wg.residential_wall(seed, routable=tp.standalone_routable(pl, robot))
     alts = pa.alternatives(scene, robot, pl)
     picks = [next((a for a in alts if pa.TIERS[a.tier] == t), None) for t in ('refeed', 'floor')]
@@ -345,7 +346,7 @@ def room_stats(data, out):
             srow[f'optimal_{m}'] = sum(abs(r[f't_{m}'] - r['t_optimal']) < 0.05 for r in rows)
         summary.append(srow)
         for m in METHODS[:-1]:
-            s = paired([r[f't_{m}'] for r in rows], opt)
+            s = paired([r[f't_{m}'] for r in rows], opt, by_construction=True)
             # 顺序主要影响转场：再给出节省占该方法“作业以外时间”的比例（作业时间取最优
             # 方案的值；不同方向的作业时间略有差别，所以这是近似）
             tra = np.array([r[f't_{m}'] - r['t_service'] for r in rows])
@@ -386,7 +387,8 @@ def plot_room_results(R, out):
         for k in ks:
             d = np.array([r[f't_{m}'] - r['t_optimal'] for r in R if int(r['active_walls']) == k])
             ax.plot(k + off + rng.uniform(-0.12, 0.12, len(d)), d, alpha=0.55,
-                    label=METHOD_EN[m] if k == ks[0] else None, **fs.marker(METHOD_ROLE[m], ms=2.3))
+                    label=METHOD_EN[m] if k == ks[0] else None,
+                    **fs.marker(METHOD_ROLE[m], ms=2.3))
             ax.plot([k + off - 0.17, k + off + 0.17], [d.mean()] * 2, color=fs.BLACK, lw=1.0)
     ax.set_xticks(ks)
     ax.set_xlabel('Walls with tasks')
@@ -520,6 +522,8 @@ def main():
     args = [a for a in sys.argv[1:] if not a.startswith('--')]
     kw = dict(a[2:].split('=', 1) for a in sys.argv[1:] if a.startswith('--') and '=' in a)
     out = args[0] if args else os.path.join(REPO, 'docs', 'experiments', 'room_planning')
+    import task_plan
+    task_plan.NEGOTIATE = False      # 示例图按得到这批数据时的规划器（只有逐条规划）重算
     data = os.path.join(out, 'data')
     if os.path.exists(os.path.join(data, 'infeasible_walls.csv')):
         W, A, feas = fallback_stats(data, out)

@@ -20,9 +20,9 @@ station_s = 到站 move_s + 切割 cut_s + 其余固定开销）。
     切割阶段偶有约 2–3 s 的停顿，落在少数站上。整体最小二乘会把它归到点数或横移距离上
     （横移距离只有 0.05–0.23 m 三档，杠杆点很少），而分阶段估计只让它影响 t_point 的均值。
 --method=phases-reg：同 phases，但切割阶段也用回归 cut_s = c_cut + n × t_point，截距 c_cut
-    计入每站固定开销（t_settle = a + c + c_cut）。横移前机械臂回到观测位姿后（精对位默认
-    observe_between_stations），每站切割阶段多出一段与点数无关的“观测位姿 → 第一个切割点”
-    运动；比值估计会把它摊进 t_point，使“每少一个点省多少时间”偏大。
+    计入每站固定开销（t_settle = a + c + c_cut）。每站切割阶段有一段约 1.0 s 与点数无关的
+    开销：切割开始前测量到站残差（10 次，间隔 0.1 s）；比值估计会把它摊进 t_point，使
+    “每少一个点省多少时间”偏大。
 --method=traj：机械臂连续轨迹（arm_motion.mode = continuous）。同 phases-reg，但切割阶段的
     回归多一项切割长度：cut_s = c_cut + n × t_point + L / v_feed。给出 --feed 时 v_feed 取该值
     （进给是指令值，不需要估计），只拟合 c_cut 与 t_point；不给时 v_feed 也由回归得到，

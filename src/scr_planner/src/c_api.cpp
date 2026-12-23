@@ -77,6 +77,21 @@ int32_t scr_planner_plan_ex(
   const double * run_cost_x, int32_t n_run,
   scr_result_t * result, int32_t * corners_xy, int32_t max_corners)
 {
+  return scr_planner_plan_layer(
+    planner, grid, width, height, sx, sy, gx, gy, params, step_cost_pos, step_cost_neg,
+    through_cost_x, n_cols, run_cost_x, n_run, nullptr, result, corners_xy, max_corners);
+}
+
+int32_t scr_planner_plan_layer(
+  void * planner, const uint8_t * grid, int32_t width, int32_t height,
+  int32_t sx, int32_t sy, int32_t gx, int32_t gy,
+  const scr_params_t * params,
+  const double * step_cost_pos, const double * step_cost_neg,
+  const double * through_cost_x, int32_t n_cols,
+  const double * run_cost_x, int32_t n_run,
+  const double * cell_cost,
+  scr_result_t * result, int32_t * corners_xy, int32_t max_corners)
+{
   auto * pl = static_cast<scr_planner::OrientedAStar *>(planner);
   scr_planner::GridView view{static_cast<unsigned int>(width),
     static_cast<unsigned int>(height), grid};
@@ -88,6 +103,7 @@ int32_t scr_planner_plan_ex(
   copy(step_cost_neg, n_cols, p.step_cost_neg);
   copy(through_cost_x, n_cols, p.through_cost_x);
   copy(run_cost_x, n_run, p.run_cost_x);
+  copy(cell_cost, width * height, p.cell_cost);
   const auto r = pl->plan(view, {sx, sy}, {gx, gy}, p);
   result->status = static_cast<int32_t>(r.status);
   result->turns = r.turns;

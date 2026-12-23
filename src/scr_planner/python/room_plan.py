@@ -712,8 +712,8 @@ def room_to_config(room: Room):
     for w in room.walls:
         f = w.frame
         cfg = wg.scene_to_config(w.scene) if w.has_tasks else dict(
-            wall={}, tasks=[], obstacles=[dict(kind=o.kind, label=o.label, u=o.x / 100, v=o.y / 100,
-                                               w=o.w / 100, h=o.h / 100)
+            wall={}, tasks=[], obstacles=[dict(kind=o.kind, label=o.label, u=o.x / 100,
+                                               v=o.y / 100, w=o.w / 100, h=o.h / 100)
                                           for o in w.scene.obstacles])
         cfg['wall'] = dict(frame_id=f.frame_id, left_end=[round(float(c), 4) for c in f.p0],
                            right_end=[round(float(c), 4) for c in f.to_map(f.length)],

@@ -65,6 +65,18 @@ int32_t scr_planner_plan_ex(
   const double * run_cost_x, int32_t n_run,
   scr_result_t * result, int32_t * corners_xy, int32_t max_corners);
 
+/* As scr_planner_plan_ex, with an additional per-cell cost layer
+ * (SearchParams::cell_cost): width * height values >= 0, or NULL. */
+int32_t scr_planner_plan_layer(
+  void * planner, const uint8_t * grid, int32_t width, int32_t height,
+  int32_t sx, int32_t sy, int32_t gx, int32_t gy,
+  const scr_params_t * params,
+  const double * step_cost_pos, const double * step_cost_neg,
+  const double * through_cost_x, int32_t n_cols,
+  const double * run_cost_x, int32_t n_run,
+  const double * cell_cost,
+  scr_result_t * result, int32_t * corners_xy, int32_t max_corners);
+
 #ifdef __cplusplus
 }
 #endif

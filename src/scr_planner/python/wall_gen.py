@@ -19,6 +19,8 @@
   非承重墙：从已有插座 / 弱电口引线到同墙的新插座（同高、电视柜、床头）或新弱电口；
   承重墙：禁止横槽，只能在已有点位正上方加新点位（竖槽）。
 """
+import copy
+import itertools
 import random
 
 import wall_rules as wr
@@ -250,6 +252,45 @@ def _endpoint_clear_of_feeds(gx, gy, circuit, feeds, own):
         if abs(gx - f[0]) < gap and abs(gy - f[1]) < gap:
             return False
     return True
+
+
+def nearest_feeds(scene, routable=None):
+    """就近接线：给每个新点位重新指定引线点，使总距离 Σ(|Δu| + |Δv|) 最小 → 新的 WallScene.
+
+    residential_wall 从同类已有点位中随机选引线点，会造出电工不会采用的交叉接线。这里候选为
+    同一回路类型的全部带内已有点位（各任务原来的起点 + 未使用的插座 / 弱电口），每个点位最多
+    引一条槽，与生成器相同。routable(scene, k) -> bool 给出时，只接受每条槽单独可行的指定
+    （同样是生成器的准入条件），按总距离从小到大取第一个；原来的指定总是可行，所以必有结果。
+    距离相同时取改动最少的。
+    """
+    K = len(scene.tasks)
+    pool = [(scene.tasks[k][0], scene.circuit_of(k), scene.tasks[k][2], scene.task_boxes[k][0])
+            for k in range(K)]
+    pool += [((o.x + BOX // 2, o.y + BOX // 2), c, o.label, o)
+             for o in scene.obstacles for lab, c in (('已有插座', 'strong'), ('已有弱电口', 'weak'))
+             if o.kind == 'box' and o.label == lab and o.w == BOX and o.h == BOX]
+    goals = [t[1] for t in scene.tasks]
+
+    def dist(k, i):
+        return abs(pool[i][0][0] - goals[k][0]) + abs(pool[i][0][1] - goals[k][1])
+
+    options = [[i for i in range(len(pool)) if pool[i][1] == scene.circuit_of(k)]
+               for k in range(K)]
+    picks = sorted((p for p in itertools.product(*options) if len(set(p)) == K),
+                   key=lambda p: (sum(dist(k, i) for k, i in enumerate(p)),
+                                  sum(i != k for k, i in enumerate(p)), p))
+    for pick in picks:
+        s = copy.copy(scene)
+        taken = {id(pool[i][3]) for i in pick}
+        s.obstacles = [o for o in scene.obstacles if id(o) not in taken]
+        s.obstacles += [pool[k][3] for k in range(K) if k not in pick]
+        s.tasks = [(pool[i][0], scene.tasks[k][1], pool[i][2], scene.tasks[k][3])
+                   for k, i in enumerate(pick)]
+        s.task_boxes = [(pool[i][3], scene.task_boxes[k][1]) for k, i in enumerate(pick)]
+        s.start, s.goal, s.start_label, s.goal_label = s.tasks[0]
+        if routable is None or all(routable(s, k) for k in range(K)):
+            return s
+    return scene
 
 
 def scene_to_config(scene, left_end=(0.0, 0.0), frame_id='map'):

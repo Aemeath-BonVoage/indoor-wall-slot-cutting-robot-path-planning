@@ -45,7 +45,8 @@ class Rect:
     y: int
     w: int
     h: int
-    kind: str          # door / window / beam / column / box / weak_line / strong_line / pier / slot
+    # door / window / beam / column / box / weak_line / strong_line / pier / slot
+    kind: str
     label: str = ''
 
     def grown(self, m):
@@ -271,12 +272,14 @@ def random_scene(rng: random.Random, load_bearing=None, max_tries=200, band=None
         if rng.random() < 0.6:                                   # 窗
             ww, wh = rng.randrange(100, 161, 10), rng.randrange(120, 151, 10)
             for _ in range(20):
-                r = Rect(rng.randrange(EDGE_MARGIN, W - ww - EDGE_MARGIN), 90, ww, wh, 'window', '窗')
+                r = Rect(rng.randrange(EDGE_MARGIN, W - ww - EDGE_MARGIN), 90, ww, wh,
+                         'window', '窗')
                 if not _overlaps(r, obs, 30):
                     obs.append(r)
                     break
         if lb:                                                   # 承重墙窄墙垛
-            spans = sorted([(o.x, o.x + o.w) for o in obs if o.kind in ('door', 'window', 'column')]
+            spans = sorted([(o.x, o.x + o.w) for o in obs
+                            if o.kind in ('door', 'window', 'column')]
                            + [(-1, 0), (W, W + 1)])
             for (a0, a1), (b0, b1) in zip(spans[:-1], spans[1:]):
                 if 0 < b0 - a1 < PIER_MIN:

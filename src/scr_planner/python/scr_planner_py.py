@@ -9,7 +9,8 @@
 
 Optional column costs of horizontal moves (station-aware planning, see task_plan.py):
 step_cost_pos / step_cost_neg / through_cost_x / run_cost_x, 1-D float arrays
-(meaning as in scr_planner::SearchParams).
+(meaning as in scr_planner::SearchParams).  cell_cost: optional 2-D float array of the
+same shape as the grid, extra cost per cell entered and per bend-arc cell.
 
 grid_u8: 2-D numpy uint8 array indexed [y, x]; 0 = free, >= 253 = blocked.
 """
@@ -71,12 +72,12 @@ class OrientedAStar:
             ctypes.POINTER(ctypes.c_int32), ctypes.c_int32]
         self._lib.scr_planner_plan.restype = ctypes.c_int32
         dp = ctypes.POINTER(ctypes.c_double)
-        self._lib.scr_planner_plan_ex.argtypes = [
+        self._lib.scr_planner_plan_layer.argtypes = [
             ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint8), ctypes.c_int32, ctypes.c_int32,
             ctypes.c_int32, ctypes.c_int32, ctypes.c_int32, ctypes.c_int32,
-            ctypes.POINTER(_Params), dp, dp, dp, ctypes.c_int32, dp, ctypes.c_int32,
+            ctypes.POINTER(_Params), dp, dp, dp, ctypes.c_int32, dp, ctypes.c_int32, dp,
             ctypes.POINTER(_Result), ctypes.POINTER(ctypes.c_int32), ctypes.c_int32]
-        self._lib.scr_planner_plan_ex.restype = ctypes.c_int32
+        self._lib.scr_planner_plan_layer.restype = ctypes.c_int32
         self._handle = self._lib.scr_planner_create()
 
     def __del__(self):
@@ -85,7 +86,7 @@ class OrientedAStar:
             self._handle = None
 
     def plan(self, grid, start, goal, step_cost_pos=None, step_cost_neg=None,
-             through_cost_x=None, run_cost_x=None, **params):
+             through_cost_x=None, run_cost_x=None, cell_cost=None, **params):
         grid = np.ascontiguousarray(grid, dtype=np.uint8)
         h, w = grid.shape
         dp = ctypes.POINTER(ctypes.c_double)
@@ -98,7 +99,7 @@ class OrientedAStar:
             if n is not None:
                 a = np.ascontiguousarray(np.resize(np.pad(a, (0, max(0, n - a.size))), n))
             if (a < 0).any():
-                raise ValueError('column costs must be >= 0')
+                raise ValueError('column and cell costs must be >= 0')
             keep.append(a)
             return a.ctypes.data_as(dp), a.size
 
@@ -106,6 +107,9 @@ class OrientedAStar:
         neg, _ = arr(step_cost_neg, w)
         thr, _ = arr(through_cost_x, w)
         run, n_run = arr(run_cost_x)
+        if cell_cost is not None and np.shape(cell_cost) != grid.shape:
+            raise ValueError('cell_cost must have the shape of the grid')
+        cells, _ = arr(cell_cost)
         p = _Params()
         self._lib.scr_default_params(ctypes.byref(p))
         for k, v in params.items():
@@ -115,10 +119,10 @@ class OrientedAStar:
         res = _Result()
         max_corners = 4096
         buf = (ctypes.c_int32 * (2 * max_corners))()
-        self._lib.scr_planner_plan_ex(
+        self._lib.scr_planner_plan_layer(
             self._handle, grid.ctypes.data_as(ctypes.POINTER(ctypes.c_uint8)), w, h,
             int(start[0]), int(start[1]), int(goal[0]), int(goal[1]),
-            ctypes.byref(p), pos, neg, thr, w, run, n_run,
+            ctypes.byref(p), pos, neg, thr, w, run, n_run, cells,
             ctypes.byref(res), buf, max_corners)
         n = min(res.n_corners, max_corners)
         return dict(status=STATUS.get(res.status, str(res.status)), ok=res.status == 0,

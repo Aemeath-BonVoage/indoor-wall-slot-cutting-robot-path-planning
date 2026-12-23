@@ -7,8 +7,9 @@
 结果写成 YAML（每站 points 与 navigation_cutting_task 的格式相同），并在
 /wall_slot_plan/markers 上发布 RViz 可视化（transient local，后连的 RViz 也能看到）。
 
+  SHARE=$(ros2 pkg prefix scr_planner)/share/scr_planner
   ros2 run scr_planner wall_slot_planner_node.py --ros-args \
-      -p task_file:=$(ros2 pkg prefix scr_planner)/share/scr_planner/config/wall_task_room3_south.yaml \
+      -p task_file:=$SHARE/config/wall_task_room3_south.yaml \
       -p output_file:=/tmp/slot_plan.yaml
 """
 import os
@@ -72,7 +73,8 @@ class WallSlotPlanner(Node):
             return
         for s_ in plan.slots:
             log.info(f'槽 {s_.label}: {len(s_.corners_m) - 2} 个弯, '
-                     f'长 {sp.polyline_length(s_.cut_path):.3f} m, 规划 {s_.planner["time_ms"]:.1f} ms')
+                     f'长 {sp.polyline_length(s_.cut_path):.3f} m, '
+                     f'规划 {s_.planner["time_ms"]:.1f} ms')
         log.info(f'槽深 {plan.slot_depth * 1000:.0f} mm, 槽宽 {plan.slot_width * 1000:.0f} mm；'
                  f'划分 {plan.partition}，顺序 {plan.order}，预测 {plan.prediction}')
         if plan.unreachable:

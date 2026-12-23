@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
 """一面墙没有合规方案时的诊断与替代方案.
 
-联合规划（task_plan.joint_routes）在部分多槽墙面上找不到“全部槽都合规”的方案：每条槽
-单独可行，但可切高度带只有 53 cm，几条槽互相挡住。这里不放松任何开槽规范，而是改任务
-本身，按“对施工改动由小到大”给出三级替代方案：
+联合规划（task_plan.joint_routes，逐条规划 + 协商式布线）在部分多槽墙面上找不到“全部槽都
+合规”的方案：每条槽单独可行，但可切高度带只有 53 cm，几条槽互相挡住。这里不放松任何开槽
+规范，而是改任务本身，按“对施工改动由小到大”给出三级替代方案：
 
   refeed    换引线点：新点位改从同墙另一个同类已有点位引线，或两条槽互换起点。
             墙外不增加材料，改变的只是回路的接线拓扑。                          [假设] 回路容量允许
@@ -18,7 +18,9 @@
 [假设]，见常量注释）。排序先按级别（改动大小），再按改动的槽数，最后按代价。
 
 筛选阶段只用规则路线、穷举槽的规划顺序判断可行性（routable），比联合规划快得多但不完备：
-被判为不可行的候选可能其实有解。最终方案再用联合规划求预测时间。
+被判为不可行的候选可能其实有解。最终方案再用联合规划求预测时间。diagnose 同样建立在
+routable 上，它给出的是“逐条规划为什么失败”，不是“任务为什么无解”；要判断任务本身是否无解，
+用 multi_route.RouteClasses。
 """
 import copy
 import itertools
@@ -97,6 +99,7 @@ def routable(scene, robot, planner, restrict_to_reach=True, stats=None):
     """存在某个规划顺序使全部槽的规则路线都合规时返回槽线列表，否则 None.
 
     深度优先枚举顺序前缀：前缀失败时它的所有延伸都被剪掉，K = 4 时最多 64 次搜索。
+    自交的路线按失败处理（task_plan.NEGOTIATE = False 时不检查，与早期数据一致）。
     """
     tasks = sp.scene_tasks(scene)
     K = len(tasks)
@@ -115,7 +118,7 @@ def routable(scene, robot, planner, restrict_to_reach=True, stats=None):
             res = planner.plan(grid, tasks[k][0], tasks[k][1], **params)
             if stats is not None:
                 stats['searches'] = stats.get('searches', 0) + 1
-            if not res['ok']:
+            if not res['ok'] or (tp.NEGOTIATE and tp.self_conflicts(res['corners'])):
                 continue
             nxt = list(slots)
             nxt[k] = sp.make_slot(scene, k, res)
@@ -493,9 +496,10 @@ def alternatives(scene, robot, planner, tiers=TIERS, stats=None, protected=()):
     return sorted(out, key=lambda a: a.key)
 
 
-def finalize(alt, wall, robot, planner, tm=None, start_u=None, extra_fixed=()):
+def finalize(alt, wall, robot, planner, tm=None, start_u=None, extra_fixed=(), search=True):
     """给选定的替代方案求最终规划：其余槽用联合规划选线，再与固定竖槽合并划分停靠站；
-    与筛选阶段的规则路线比较后取预测时间短者."""
+    与筛选阶段的规则路线比较后取预测时间短者。search=False：alt.slots 已是联合规划的结果，
+    不再重复搜索."""
     tm = tm or sp.TimeModel()
 
     def cell(p):
@@ -512,7 +516,7 @@ def finalize(alt, wall, robot, planner, tm=None, start_u=None, extra_fixed=()):
         start_u = min(min(t[0][0], t[1][0]) for t in tasks) * sp.RES + sp.RES / 2
     extra = list(extra_fixed)
     cands = [alt.slots + extra] if alt.slots else []
-    if alt.scene.tasks:
+    if alt.scene.tasks and (search or not cands):
         slots, _ = tp.joint_routes(alt.scene, wall, robot, planner, tm, start_u)
         if slots is not None:
             cands.append(list(slots) + alt.fixed + extra)
@@ -526,7 +530,7 @@ def finalize(alt, wall, robot, planner, tm=None, start_u=None, extra_fixed=()):
 
 def plan_with_fallback(scene, wall, robot, planner, tm=None, start_u=None, tiers=TIERS,
                        extra_fixed=(), protected=(), accept=None):
-    """先联合规划；没有合规方案时返回排序第一的替代方案.
+    """先联合规划（含协商式布线）；没有合规方案时返回排序第一的替代方案.
 
     extra_fixed：已经确定、不经搜索的固定竖槽（房间规划中跨墙走地的引上段），与规划出的
     槽线合并划分停靠站。accept(plan) -> bool：方案的附加条件（房间规划中要求每个停靠站
@@ -534,20 +538,21 @@ def plan_with_fallback(scene, wall, robot, planner, tm=None, start_u=None, tiers
     Alternative, 全部可行替代方案)；原任务可行时 Alternative 没有任何改动（changes 为空）。
     """
     tm = tm or sp.TimeModel()
-    none = Alternative([], scene, fixed=[])
+    none, st = Alternative([], scene, fixed=[]), {}
     has_tasks = bool(scene.tasks)
     if has_tasks:
         # 先用便宜的顺序穷举判断可行性；它失败时联合规划的站感知走法偶尔仍能解出
         slots = routable(scene, robot, planner)
         if slots is None:
             slots, _ = tp.joint_routes(scene, wall, robot, planner, tm,
-                                       start_u if start_u is not None else 0.0)
+                                       start_u if start_u is not None else 0.0, stats=st)
         if slots is not None:
             none.slots = list(slots)
     else:
         none.slots = []
     if none.slots is not None:
-        plan = finalize(none, wall, robot, planner, tm, start_u, extra_fixed)
+        plan = finalize(none, wall, robot, planner, tm, start_u, extra_fixed,
+                        search=not st.get('source', '').startswith('negotiated'))
         if accept is None or accept(plan):
             return plan, none, []
     alts = alternatives(scene, robot, planner, tiers, protected=protected)

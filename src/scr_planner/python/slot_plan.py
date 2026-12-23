@@ -379,6 +379,8 @@ class SlotPlan:
     routes: str = 'rule'
     start_u: float = 0.0
     prediction: dict = field(default_factory=dict)
+    # 联合规划的结论（不写入规划文件）：solved / infeasible（已证明无解）/ unknown，见 joint_routes
+    verdict: str = ''
 
     @property
     def cut_paths(self):
@@ -506,6 +508,42 @@ def partition_greedy(pieces, robot: RobotModel):
     return cover_stations(intervals, robot.window_width)
 
 
+def _first_uncovered(intervals, x):
+    """u >= x 处第一个尚未切的槽线位置（与 _clip_all 的半开边界一致）；没有则为 None."""
+    best = None
+    for s0, e0 in intervals:
+        if s0 == e0:                       # 竖切：恰在边界上的归下一站
+            u = s0 if s0 >= x - EPS else None
+        else:                              # 横切：只剩零长度端点的不算
+            u = max(s0, x) if e0 > x + EPS else None
+        if u is not None and (best is None or u < best):
+            best = u
+    return best
+
+
+def partition_cover(pieces, robot: RobotModel):
+    """用最少的停靠站覆盖全部槽线（一维最小集合覆盖，精确解）.
+
+    从左到右，每站从第一个未覆盖处放一个整窗。与 partition_greedy 有两处不同：
+    - 机械臂行程是闭区间，恰在 a + 窗宽 处的竖切由本站切掉（与 partition_dp 相同）；
+      partition_greedy 的半开窗口会为它单独多停一站，站数不总是最少；
+    - 返回的窗口右端收缩到本站最后一处槽线，站位因此可以在仍能覆盖的范围内滑动
+      （place_centres），横移与 partition_dp 一样是给定划分下的最短值。
+    """
+    w = robot.window_width
+    intervals = sorted((min(a[0], b[0]), max(a[0], b[0]))
+                       for piece in pieces for a, b in zip(piece[:-1], piece[1:]))
+    windows = []
+    a = _first_uncovered(intervals, -math.inf)
+    while a is not None:
+        hi = max(s + 1e-6 if s == e else min(e, a + w) for s, e in intervals
+                 if (a - EPS <= s <= a + w + REACH_TOL if s == e else
+                     e > a + EPS and s < a + w - EPS))
+        windows.append((a, hi))
+        a = _first_uncovered(intervals, hi)
+    return windows
+
+
 def sweep_travel(r_star, l_star, start_u):
     """站中心最小值不大于 r_star、最大值不小于 l_star 时，从 start_u 出发的最短扫掠距离
     （见 place_centres）."""
@@ -526,6 +564,9 @@ def partition_dp(pieces, robot: RobotModel, tm: TimeModel, step=0.005, start_u=N
     给出 start_u 时还计入横移：按 place_centres 摆放站位后，扫掠距离只取决于第一个
     窗口的左端（恒为 umin）和最后一个窗口的右端 x，所以在终止状态上加 sweep_travel / v
     即得到时间模型下的精确最优划分。start_u 为 None 时不计横移（旧行为）。
+
+    “精确最优”的前提：全部槽共用同一组窗口边界。允许每条槽在相邻两站的重叠范围内各选分界点
+    时可能更省，见 scripts/shared_window_check.py。
     """
     w = robot.window_width
     verts = sorted({round(p[0], 9) for piece in pieces for p in piece})
@@ -540,18 +581,6 @@ def partition_dp(pieces, robot: RobotModel, tm: TimeModel, step=0.005, start_u=N
     intervals = sorted((min(a[0], b[0]), max(a[0], b[0]))
                        for piece in pieces for a, b in zip(piece[:-1], piece[1:]))
 
-    def first_uncovered(x):
-        """u >= x 处第一个尚未切的槽线位置（与 _clip_all 的半开边界一致）."""
-        best = None
-        for s0, e0 in intervals:
-            if s0 == e0:                       # 竖切：恰在边界上的归下一站
-                u = s0 if s0 >= x - EPS else None
-            else:                              # 横切：只剩零长度端点的不算
-                u = max(s0, x) if e0 > x + EPS else None
-            if u is not None and (best is None or u < best):
-                best = u
-        return best
-
     INF = float('inf')
     dp = {umin: (0.0, None)}
     order = [umin]
@@ -561,7 +590,7 @@ def partition_dp(pieces, robot: RobotModel, tm: TimeModel, step=0.005, start_u=N
         x = order[i]
         i += 1
         cost_x = dp[x][0]
-        a = first_uncovered(x)
+        a = _first_uncovered(intervals, x)
         if a is None:
             if start_u is not None:
                 off = robot.y_range[1] - robot.margin
@@ -660,15 +689,19 @@ def predict_time(stations, start_u, tm: TimeModel):
 
 def plan_task(scene, wall: WallFrame, robot: RobotModel, planner,
               restrict_to_reach=True, retract_between_turns=True,
-              partition='dp', order='sweep', start_u=None, tm=None, routes='rule'):
+              partition='dp', order='sweep', start_u=None, tm=None, routes='rule',
+              negotiate=None):
     """完整离线规划.
 
     routes:    'rule'（逐条槽按开槽规范代价 J 最优，见 OrientedAStar）/
                'joint'（槽线与停靠站联合规划，最小化预测执行时间，见 task_plan.py）
-    partition: 'dp'（全部槽合并后动态规划）/ 'greedy'（全部槽合并后贪心最少站）/
+    partition: 'dp'（全部槽合并后动态规划）/ 'cover'（全部槽合并后最小集合覆盖 —— 基线）/
+               'greedy'（同 cover，但窗口按半开区间计，偶尔多一站；保留以复现早期数据）/
                'per_slot'（每条槽各自贪心划分，站不共享 —— 基线）
     order:     'sweep'（从 start_u 出发，最近端先、单向扫过）/
                'slot_by_slot'（逐条槽、每条从左到右 —— 基线）
+    negotiate: 只对 routes='joint' 有效：逐条规划无解时是否再用协商式布线（默认是，见
+               task_plan.joint_routes）
     """
     tm = tm or TimeModel()
     if routes == 'joint':
@@ -676,7 +709,7 @@ def plan_task(scene, wall: WallFrame, robot: RobotModel, planner,
         return task_plan.plan_task_joint(scene, wall, robot, planner, tm=tm, start_u=start_u,
                                          restrict_to_reach=restrict_to_reach,
                                          retract_between_turns=retract_between_turns,
-                                         partition=partition, order=order)
+                                         partition=partition, order=order, negotiate=negotiate)
     if routes != 'rule':
         raise ValueError(f'unknown routes {routes!r}')
     slots = plan_routes(scene, robot, planner, restrict_to_reach)
@@ -704,8 +737,12 @@ def assemble_plan(slots, wall: WallFrame, robot: RobotModel, partition='dp', ord
                                  retract_between_turns) for r in reach]
     else:
         pieces = [q for r in reach for q in r]
-        wins = partition_dp(pieces, robot, tm, start_u=plan.start_u) if partition == 'dp' \
-            else partition_greedy(pieces, robot)
+        if partition == 'dp':
+            wins = partition_dp(pieces, robot, tm, start_u=plan.start_u)
+        elif partition in ('cover', 'greedy'):
+            wins = (partition_cover if partition == 'cover' else partition_greedy)(pieces, robot)
+        else:
+            raise ValueError(f'unknown partition {partition!r}')
         groups = [build_stations(wins, pieces, wall, robot, plan.slot_depth,
                                  retract_between_turns)]
     if order == 'slot_by_slot':

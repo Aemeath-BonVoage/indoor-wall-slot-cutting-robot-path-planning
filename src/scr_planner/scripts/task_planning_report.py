@@ -10,13 +10,18 @@ align_v3/data 用 align_v3（默认），align_v2/data 用 align_v2，data/ 用 
 
 统计口径
   配对样本：per_slot、current、joint 三者都得到可行方案的墙（current 可行时 joint 必可行）。
-  差值 d = T_A - T_B（秒，正值表示 B 更快），相对节省 = d / T_A。
-  Wilcoxon 符号秩检验（双侧，零差值剔除），效应量为配对秩二列相关
-  r = (W+ - W-) / (W+ + W-)；均值与中位数的 95 % 置信区间用配对 bootstrap
-  （10000 次重采样，种子 0）。|d| < 0.05 s 记为持平。
-  与下界的差距 (T - LB) / LB；T - LB ≤ 0.01 s 记为“已证明最优”。
+  差值 d = T_A - T_B（秒，正值表示 B 更快），相对节省 = d / T_A。均值与中位数的 95 % 置信
+  区间用配对 bootstrap（10000 次重采样，种子 0），反映的是随机生成的墙之间的差别。
+  |d| < 0.05 s 记为持平。
+  显著性检验只用于 B 有可能更慢的对比：Wilcoxon 符号秩检验（双侧，零差值剔除），效应量为
+  配对秩二列相关 r = (W+ - W-) / (W+ + W-)。A 本身就在 B 的候选集合里时（BY_CONSTRUCTION），
+  B 按构造不会更慢，检验没有意义，不给 p 与 r，by_construction 记 1。
+  与下界的差距 (T - LB) / LB；T - LB ≤ 0.01 s 记为“已证明最优”。证书的比例依赖于分母，
+  certificates.csv 按总体分别给出：承重墙（只有竖槽，没有走法可选）、非承重墙、两条槽以上的
+  非承重墙，每种总体都给“有方案的墙”和“全部墙（含无方案）”两个分母。
 
-输出：summary.csv、paired_tests.csv、gap.csv、lee_summary.csv、sensitivity_summary.csv、
+输出：summary.csv、paired_tests.csv、gap.csv、certificates.csv、lee_summary.csv、
+      sensitivity_summary.csv、
       fig_results.png、fig_example.png（及同名 PDF，样式见 docs/figstyle），以及打印到
       终端的汇总（报告中的数字来自这里）。
 """
@@ -36,10 +41,15 @@ for d in (os.path.join(HERE, '..', 'python'),
         sys.path.insert(0, d)
 
 METHODS = ('per_slot', 'current', 'joint')
+# A 的方案就在 B 的候选集合里，所以 B 按构造不会更慢：联合规划含规则路线 + DP；DP 的候选窗口
+# 含最小覆盖的窗口；修正后的评估在同样的窗口上取更短的时间
+BY_CONSTRUCTION = {('current', 'joint'), ('set_cover', 'current'), ('set_cover', 'joint'),
+                   ('current_v0', 'current')}
 ABLATIONS = ('lattice_indep', 'lattice_seq', 'lattice_cd', 'joint')
 NAMES = {'per_slot': '逐槽划分（基线）', 'current': '先选线后 DP（现有）', 'joint': '联合规划',
          'current_v0': '现有（修正前评估）', 'lattice_indep': '站感知·各槽独立',
          'lattice_seq': '站感知·共享窗口', 'lattice_cd': '站感知·共享+坐标下降',
+         'set_cover': '集合覆盖 + 扫掠', 'joint_seq': '联合规划（只逐条规划）',
          'lower_bound': '下界'}
 # 图中的名称与语义角色（docs/figstyle）：逐槽划分为中性参照，先选线后 DP（规则路线）为基线，
 # 联合规划为本项目方法
@@ -76,8 +86,11 @@ def boot_ci(x, fn, n=10000, seed=0):
     return float(np.percentile(vals, 2.5)), float(np.percentile(vals, 97.5))
 
 
-def paired(ta, tb):
-    """ta, tb：同一组墙上两种方法的时间 → 统计 dict（d = ta - tb）."""
+def paired(ta, tb, by_construction=False):
+    """ta, tb：同一组墙上两种方法的时间 → 统计 dict（d = ta - tb）.
+
+    by_construction：A 是 B 的候选，B 不可能更慢；此时不做显著性检验（p、r_rb 为空）。
+    """
     from scipy.stats import rankdata, wilcoxon
     ta, tb = np.asarray(ta), np.asarray(tb)
     d = ta - tb
@@ -91,7 +104,9 @@ def paired(ta, tb):
     out['mean_pct_ci'] = boot_ci(rel, np.mean)
     out['mean_s_ci'] = boot_ci(d, np.mean)
     out['median_pct_ci'] = boot_ci(rel, np.median)
-    if len(nz) >= 1:
+    if by_construction:
+        out['r_rb'], out['p'] = '', ''
+    elif len(nz) >= 1:
         ranks = rankdata(np.abs(nz))
         wp, wm = ranks[nz > 0].sum(), ranks[nz < 0].sum()
         out['r_rb'] = float((wp - wm) / (wp + wm))
@@ -101,6 +116,7 @@ def paired(ta, tb):
     else:
         out['r_rb'], out['p'] = 0.0, 1.0
     out['n_nonzero'] = int(len(nz))
+    out['by_construction'] = int(by_construction)
     return out
 
 
@@ -110,10 +126,58 @@ def fmt_p(p):
 
 def fmt_pair(s):
     lo, hi = s['mean_pct_ci']
+    test = ('按构造不会更慢，不做检验' if s['by_construction'] else
+            f"Wilcoxon p = {fmt_p(s['p'])}（非零 {s['n_nonzero']}），r_rb = {s['r_rb']:.2f}")
     return (f"n = {s['n']}，快 / 持平 / 慢 = {s['wins']} / {s['ties']} / {s['losses']}，"
             f"平均节省 {s['mean_s']:.1f} s（{s['mean_pct']:.2f} %，95 % CI [{lo:.2f}, {hi:.2f}] %），"
-            f"中位 {s['median_pct']:.2f} %，最大 {s['max_pct']:.1f} %，"
-            f"Wilcoxon p = {fmt_p(s['p'])}（非零 {s['n_nonzero']}），r_rb = {s['r_rb']:.2f}")
+            f"中位 {s['median_pct']:.2f} %，最大 {s['max_pct']:.1f} %，{test}")
+
+
+POPULATIONS = (('load_bearing', '承重墙', lambda r: r['load_bearing'] == 1),
+               ('partition', '非承重墙', lambda r: r['load_bearing'] == 0),
+               ('partition_multi', '非承重墙，≥ 2 条槽',
+                lambda r: r['load_bearing'] == 0 and r['slots'] >= 2),
+               ('all', '全部墙', lambda r: True))
+
+
+def certificates(S, methods, paired_methods=METHODS):
+    """按总体统计“已证明最优”的墙数 → 行列表.
+
+    三个分母：n_paired 为 paired_methods 都给出合规方案的墙，n_plan 为该方法给出合规方案的
+    墙，n_all 为该总体的全部墙（含没有方案的）。没有方案、或方案未通过独立检查
+    （violations > 0）的墙都不算已证明。
+    """
+    def good(s, m):
+        return S[s][m]['feasible'] == 1 and not S[s][m]['violations']
+
+    rows = []
+    for key, name, member in POPULATIONS:
+        seeds = [s for s in S if member(S[s]['lower_bound'])]
+        both = [s for s in seeds if all(good(s, m) for m in paired_methods)]
+        for m in methods:
+            ok = [s for s in seeds if good(s, m)]
+            gap = {s: S[s][m]['t_exact'] - S[s]['lower_bound']['t_exact'] for s in ok}
+            rel = [100 * gap[s] / S[s]['lower_bound']['t_exact'] for s in ok]
+            n = sum(g <= CERT for g in gap.values())
+            n_both = sum(gap[s] <= CERT for s in both)
+            rows.append(dict(population=key, name=name, method=m,
+                             n_paired=len(both), certified_paired=n_both,
+                             pct_of_paired=round(100 * n_both / max(len(both), 1), 1),
+                             n_plan=len(ok), certified=n,
+                             pct_of_plan=round(100 * n / max(len(ok), 1), 1),
+                             n_all=len(seeds), pct_of_all=round(100 * n / max(len(seeds), 1), 1),
+                             gap_mean_pct=round(float(np.mean(rel)), 2),
+                             gap_max_pct=round(float(np.max(rel)), 1)))
+    return rows
+
+
+def print_certificates(rows):
+    print('\n证书（按总体；分母依次为配对墙、该方法有方案的墙、全部墙）')
+    for r in rows:
+        print(f"  {r['name']} · {NAMES[r['method']]}：配对 {r['certified_paired']}/{r['n_paired']}"
+              f"（{r['pct_of_paired']} %），有方案 {r['certified']}/{r['n_plan']}"
+              f"（{r['pct_of_plan']} %），全部 {r['certified']}/{r['n_all']}"
+              f"（{r['pct_of_all']} %）")
 
 
 def write_csv(path, rows):
@@ -145,7 +209,8 @@ def main():
     print(f'墙数 {n_walls}')
 
     # --- 可行性 ---------------------------------------------------------------
-    feas = {m: sum(S[s][m]['feasible'] == 1 for s in S) for m in NAMES}
+    feas = {m: sum(S[s][m]['feasible'] == 1 for s in S) for m in NAMES
+            if all(m in S[s] for s in S)}
     print('可行方案数：', {m: f'{feas[m]}/{n_walls}' for m in feas})
     rescued = [s for s in S
                if S[s]['current']['feasible'] == 0 and S[s]['joint']['feasible'] == 1]
@@ -196,7 +261,7 @@ def main():
     for a, b, seeds, grp in pairs:
         if not seeds:
             continue
-        st = paired(T(a, seeds), T(b, seeds))
+        st = paired(T(a, seeds), T(b, seeds), (a, b) in BY_CONSTRUCTION)
         print(f'  {NAMES[a]} → {NAMES[b]} [{grp}]：{fmt_pair(st)}')
         flat = {k: (f'{v[0]:.3f}..{v[1]:.3f}' if isinstance(v, tuple) else
                     (round(v, 4) if isinstance(v, float) else v)) for k, v in st.items()}
@@ -243,6 +308,10 @@ def main():
         c = [(S[s]['joint']['t_exact'] - S[s]['lower_bound']['t_exact']) <= CERT for s in seeds]
         print(f'  联合规划 {k} 条槽：证明最优 {sum(c)}/{len(c)}')
 
+    cert_rows = certificates(S, METHODS)
+    write_csv(os.path.join(out, 'certificates.csv'), cert_rows)
+    print_certificates(cert_rows)
+
     # --- Lee 基线 ------------------------------------------------------------------
     lee = load(os.path.join(data, 'lee.csv'))
     eq = [abs(r['lee_cost'] - r['astar_relaxed_cost']) <= 1e-6 for r in lee]
@@ -274,14 +343,14 @@ def main():
             seeds = [s for s in Sm if Sm[s]['current']['feasible'] == 1 and
                      Sm[s]['current']['load_bearing'] == 0]
             st = paired([Sm[s]['current']['t_exact'] for s in seeds],
-                        [Sm[s]['joint']['t_exact'] for s in seeds])
+                        [Sm[s]['joint']['t_exact'] for s in seeds], True)
             cert = np.mean([(Sm[s]['joint']['t_exact'] - Sm[s]['lower_bound']['t_exact']) <= CERT
                             for s in seeds]) * 100
             print(f'  {model}: {fmt_pair(st)}；联合规划证明最优 {cert:.0f} %')
             lo, hi = st['mean_pct_ci']
             sens_rows.append(dict(model=model, n=st['n'], mean_pct=round(st['mean_pct'], 2),
                                   ci=f'{lo:.2f}..{hi:.2f}', wins=st['wins'], ties=st['ties'],
-                                  losses=st['losses'], p=st['p'], certified_pct=round(cert, 1)))
+                                  losses=st['losses'], certified_pct=round(cert, 1)))
         write_csv(os.path.join(out, 'sensitivity_summary.csv'), sens_rows)
 
     plot_results(S, P, nlb, gaps, out)

@@ -71,6 +71,18 @@ double stepCost(const GridView & g, int x, int y, int axis, const SearchParams &
   double c = axis == 0 ? p.weight_x : p.weight_y;
   const uint8_t v = g.at(x, y);
   if (p.cost_weight > 0.0 && v != 255) {c += p.cost_weight * std::min<int>(v, 252) / 252.0;}
+  if (!p.cell_cost.empty()) {c += p.cell_cost[y * g.width + x];}
+  return c;
+}
+
+/// Cell-cost layer summed over the arc cells of a bend.
+double arcLayerCost(const GridView & g, int x, int y, int from, int to, const SearchParams & p)
+{
+  double c = 0.0;
+  if (p.bend_radius <= 0 || p.cell_cost.empty()) {return c;}
+  for (const Cell & o : OrientedAStar::arcCells(from, to, p.bend_radius)) {
+    c += p.cell_cost[(y + o.y) * g.width + x + o.x];
+  }
   return c;
 }
 
@@ -120,7 +132,7 @@ void expectValidPath(
       const int prev = headingBetween(r.corners[i - 2], a);
       EXPECT_NE(prev % 2, axis) << "consecutive segments not perpendicular at " << i;
       EXPECT_TRUE(arcFree(g, a.x, a.y, prev, d, p)) << "bend arc blocked at corner " << i - 1;
-      cost += p.turn_penalty;
+      cost += p.turn_penalty + arcLayerCost(g, a.x, a.y, prev, d, p);
     }
     for (int k = 1; k <= len; ++k) {
       const int x = a.x + k * kDx[d], y = a.y + k * kDy[d];
@@ -182,7 +194,9 @@ double dijkstraReference(const GridView & g, Cell s, Cell t, const SearchParams 
         if (!arcFree(g, q.x, q.y, q.h, d, p)) {continue;}
         const int nx = q.x + kDx[d], ny = q.y + kDy[d];
         if (!passable(g, nx, ny, p)) {continue;}
-        relax(q.d + p.turn_penalty + stepCost(g, nx, ny, d % 2, p), nx, ny, d, 1, 0);
+        relax(
+          q.d + p.turn_penalty + arcLayerCost(g, q.x, q.y, q.h, d, p) +
+          stepCost(g, nx, ny, d % 2, p), nx, ny, d, 1, 0);
       }
     }
   }
@@ -699,5 +713,80 @@ TEST(OrientedAStar, ThroughCostMovesBendOntoBoundary)
     if (a.y == b.y) {
       EXPECT_FALSE(std::min(a.x, b.x) < 4 && 4 < std::max(a.x, b.x)) << "segment " << i;
     }
+  }
+}
+
+// --- per-cell cost layer (negotiated multi-slot routing) -------------------------
+
+TEST(OrientedAStar, CellCostLayerMatchesStepwiseDijkstra)
+{
+  std::mt19937 rng(11);
+  std::uniform_real_distribution<double> u(0.0, 1.0);
+  OrientedAStar planner;
+  int solved = 0, changed = 0;
+  for (int trial = 0; trial < 300; ++trial) {
+    const unsigned int w = 9 + trial % 14;
+    const unsigned int h = 7 + (trial * 5) % 13;
+    TestGrid grid(w, h);
+    for (auto & c : grid.data) {c = u(rng) < 0.12 ? 254 : 0;}
+    std::uniform_int_distribution<int> rx(0, w - 1), ry(0, h - 1);
+    const Cell s{rx(rng), ry(rng)}, t{rx(rng), ry(rng)};
+    grid.set(s.x, s.y, 0);
+    grid.set(t.x, t.y, 0);
+
+    SearchParams p;
+    p.turn_penalty = std::vector<double>{0.5, 2.5, 6.0}[trial % 3];
+    p.weight_x = (trial % 4 < 2) ? 1.0 : 2.0;
+    p.max_run_x = (trial % 5 == 1) ? 5 + trial % 4 : 0;
+    p.bend_radius = std::vector<int>{0, 1, 2, 3}[trial % 4];
+    const auto plain = planner.plan(grid.view(), s, t, p);
+    // Rectangular zones with costs far above the 8-bit range of the grid.
+    p.cell_cost.assign(static_cast<size_t>(w) * h, 0.0);
+    for (int z = 0; z < 3; ++z) {
+      const int x0 = rx(rng), y0 = ry(rng);
+      const double c = std::vector<double>{0.3, 7.0, 400.0}[z];
+      for (int y = y0; y < std::min<int>(h, y0 + 4); ++y) {
+        for (int x = x0; x < std::min<int>(w, x0 + 4); ++x) {p.cell_cost[y * w + x] += c;}
+      }
+    }
+    const double ref = dijkstraReference(grid.view(), s, t, p);
+    const auto r = planner.plan(grid.view(), s, t, p);
+    // The layer prices cells, it never forbids them.
+    EXPECT_EQ(r.status, plain.status) << "trial " << trial;
+    if (std::isinf(ref)) {
+      EXPECT_EQ(r.status, Status::kNoPath) << "trial " << trial;
+      continue;
+    }
+    ++solved;
+    expectValidPath(grid.view(), r, s, t, p);
+    EXPECT_NEAR(r.cost, ref, 1e-6) << "trial " << trial;
+    changed += r.corners != plain.corners;
+  }
+  EXPECT_GT(solved, 150);
+  EXPECT_GT(changed, 30);
+}
+
+TEST(OrientedAStar, ZeroCellCostLayerChangesNothing)
+{
+  std::mt19937 rng(12);
+  std::uniform_real_distribution<double> u(0.0, 1.0);
+  OrientedAStar planner;
+  for (int trial = 0; trial < 60; ++trial) {
+    TestGrid grid(40, 25);
+    for (auto & c : grid.data) {c = u(rng) < 0.1 ? 254 : static_cast<uint8_t>(u(rng) * 200);}
+    const Cell s{1, 1}, t{38, 23};
+    grid.set(s.x, s.y, 0);
+    grid.set(t.x, t.y, 0);
+    SearchParams p;
+    p.cost_weight = 0.5;
+    p.weight_x = 2.0;
+    p.bend_radius = trial % 4;
+    const auto a = planner.plan(grid.view(), s, t, p);
+    p.cell_cost.assign(40 * 25, 0.0);
+    const auto b = planner.plan(grid.view(), s, t, p);
+    EXPECT_EQ(a.status, b.status);
+    EXPECT_EQ(a.corners, b.corners) << "trial " << trial;
+    EXPECT_EQ(a.cost, b.cost) << "trial " << trial;
+    EXPECT_EQ(a.expansions, b.expansions) << "trial " << trial;
   }
 }

@@ -163,7 +163,8 @@ def residential_room(seed, routable=None, max_tries=50):
             if not span:
                 continue
             n = int((span[1] - span[0] + 0.2) / 0.05) + 1
-            ok &= all(rp.standable(w, floor, robot, span[0] - 0.1 + 0.05 * k) for k in range(n + 1))
+            ok &= all(rp.standable(w, floor, robot, span[0] - 0.1 + 0.05 * k)
+                      for k in range(n + 1))
             pts += [tuple(w.frame.to_map(u, robot.standoff)) for u in span]
             ok &= any(floor.is_free(w.frame.to_map(m, rp.NAV_STANDOFF)) for m in w.markers)
         if not ok:

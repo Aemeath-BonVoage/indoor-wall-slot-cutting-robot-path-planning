@@ -17,6 +17,9 @@
   rooms.csv   每个房间一行：各方法的预测总时间、最优方案的时间构成、规划耗时、合规检查
   walls.csv   每个房间 × 每面有任务的墙一行
 
+--no-negotiate：关闭每面墙的协商式布线（task_plan.NEGOTIATE）。报告中的 200 个房间是在引入它
+之前得到的，复现时要加这个选项。
+
 可中断续跑：每个房间算完后写入 <out>/cache/room_<seed>.json，再次运行时已有缓存的房间直接
 读取（--fresh 忽略缓存重算）。缓存不提交；规划耗时按墙钟计，机器忙或进程被挂起时不可用。
 """
@@ -44,7 +47,8 @@ from scr_planner_py import OrientedAStar  # noqa: E402
 _G = {}
 
 
-def _init(tm_name):
+def _init(tm_name, negotiate=True):
+    tp.NEGOTIATE = negotiate
     _G.update(planner=OrientedAStar(), robot=sp.RobotModel(), tm=sp.TimeModel.preset(tm_name),
               transit=rp.TransitModel())
 
@@ -159,6 +163,7 @@ def main():
     ap.add_argument('--out', default=os.path.join(REPO, 'docs', 'experiments', 'room_planning',
                                                   'data'))
     ap.add_argument('--fresh', action='store_true')
+    ap.add_argument('--no-negotiate', action='store_true')
     args = ap.parse_args()
     cache = os.path.join(args.out, 'cache')
     os.makedirs(cache, exist_ok=True)
@@ -166,7 +171,8 @@ def main():
     jobs = [(s, cache, args.fresh) for s in seeds]
     t0 = time.time()
     rooms, walls = [], []
-    with mp.Pool(min(args.jobs, 2), initializer=_init, initargs=(args.time_model,)) as pool:
+    with mp.Pool(min(args.jobs, 2), initializer=_init,
+                 initargs=(args.time_model, not args.no_negotiate)) as pool:
         for i, (r, ws) in enumerate(pool.imap(run_cached, jobs)):
             rooms.append(r)
             walls += ws

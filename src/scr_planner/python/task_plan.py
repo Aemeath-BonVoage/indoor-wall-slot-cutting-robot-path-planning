@@ -26,6 +26,8 @@
      第 k 条，只接受让精确预测时间下降的修改）。
   3. 每个候选（含原规则路线）都用精确的停靠站 DP（slot_plan.partition_dp）+ 一维最优
      扫掠顺序评估，取预测时间最短者；因此结果不劣于 routes='rule'。
+  4. 逐条规划（含全部槽顺序）仍找不到合规方案时转入第二阶段 multi_route：先用协商式布线求
+     一组合规槽线，再从它出发做同样的坐标下降；同时尝试证明无解。已有合规方案的墙不受影响。
   访问顺序：所有停靠站都在一条直线上，从起点出发访问全部点的最短开放路径就是“先到较近
   一端再扫到另一端”（slot_plan.order_stations），所以跨槽排序（GTSP）在这里退化为闭式解，
   联合问题的难点只剩槽线选择与窗口划分。
@@ -54,6 +56,10 @@ import slot_plan as sp
 import wall_rules as wr
 
 EPS_RULE = 1e-3          # 秒 / 规范代价单位：规范代价 J 只在预测时间相同的路线之间排序
+
+# 逐条规划无解时是否启用第二阶段（协商式布线、自交检查、无解证明，见 joint_routes）。改为
+# False 即恢复只有逐条规划的行为，仅用于复现此前的实验数据（各脚本的 --no-negotiate）
+NEGOTIATE = True
 
 
 # ---------------------------------------------------------------------------
@@ -215,13 +221,23 @@ def sequential_with_retry(scene, robot, planner, tm, phi, share=True, restrict_t
 
 
 def joint_routes(scene, wall, robot, planner, tm, start_u, phases=None, passes=2, share=True,
-                 restrict_to_reach=True, include_rule=True, stats=None):
+                 restrict_to_reach=True, include_rule=True, negotiate=None, stats=None):
     """返回 (槽线列表, 精确评估后的 SlotPlan)；没有任何可行候选时返回 (None, None).
 
     phases：窗口格相位（栅格列，默认 0..wc-1）；passes：坐标下降轮数；share：是否把其他槽
     已打开的窗口算作免费（关闭即“各槽独立的站感知选线”消融）；include_rule：是否把规则
     路线也作为候选（保证结果不劣于 routes='rule'）。
+
+    negotiate（默认取模块变量 NEGOTIATE = True）：逐条规划找不到方案时，再用协商式布线
+    （multi_route.negotiated_routes）找一组合规槽线，并从它出发做同样的站感知坐标下降；同时
+    不接受自交的槽线（self_conflicts）。逐条规划已经得到无自交方案的墙，结果与关闭时逐位相同。
+    False 即只有逐条规划，用于复现引入第二阶段之前的实验数据。
+
+    stats 中的 verdict：solved（有方案）/ infeasible（已证明无解：某条槽单独就没有合规走法，或
+    multi_route.RouteClasses 的平面性证明）/ unknown（没有找到，也没有证明无解）；negotiate
+    为 False 时无解一律记为 unknown。
     """
+    negotiate = NEGOTIATE if negotiate is None else negotiate
     wc = window_cells(robot)
     K = len(sp.scene_tasks(scene))
     phases = range(wc) if phases is None else phases
@@ -230,14 +246,37 @@ def joint_routes(scene, wall, robot, planner, tm, start_u, phases=None, passes=2
     st.setdefault('evaluations', 0)
     st.setdefault('searches', 0)
 
+    def self_crossing(slot):
+        return negotiate and self_conflicts(path_cells(slot)) > 0
+
     def consider(slots, tag):
         nonlocal best_slots, best_plan
         plan = evaluate(slots, wall, robot, tm, start_u)
         st['evaluations'] += 1
-        if _t(plan) < _t(best_plan) - 1e-9:
+        if _t(plan) < _t(best_plan) - 1e-9 and not any(map(self_crossing, slots)):
             best_slots, best_plan = slots, plan
             st['source'] = tag
         return plan
+
+    def descend(slots, t_cur, phi, tag, strict=False):
+        """坐标下降：固定其他槽、在相位 φ 的窗口格上重规划第 k 条，只接受时间下降的修改."""
+        for _ in range(passes):
+            improved = False
+            for k in range(K):
+                others = [s for j, s in enumerate(slots) if j != k]
+                s = plan_slot_on_lattice(scene, k, others, robot, planner, tm, phi, share,
+                                         restrict_to_reach)
+                st['searches'] += 1
+                if s.status != 'success' or s.cut_path == slots[k].cut_path:
+                    continue
+                if strict and self_crossing(s):
+                    continue
+                trial = slots[:k] + [s] + slots[k + 1:]
+                plan = consider(trial, tag)
+                if _t(plan) < t_cur - 1e-9:
+                    slots, t_cur, improved = trial, _t(plan), True
+            if not improved:
+                break
 
     if include_rule:
         rule = sp.plan_routes(scene, robot, planner, restrict_to_reach)
@@ -255,22 +294,17 @@ def joint_routes(scene, wall, robot, planner, tm, start_u, phases=None, passes=2
         if slots is None:
             continue
         cur = consider(slots, f'phi={phi}')
-        t_cur = _t(cur)
-        for _ in range(passes):
-            improved = False
-            for k in range(K):
-                others = [s for j, s in enumerate(slots) if j != k]
-                s = plan_slot_on_lattice(scene, k, others, robot, planner, tm, phi, share,
-                                         restrict_to_reach)
-                st['searches'] += 1
-                if s.status != 'success' or s.cut_path == slots[k].cut_path:
-                    continue
-                trial = slots[:k] + [s] + slots[k + 1:]
-                plan = consider(trial, f'phi={phi}+cd')
-                if _t(plan) < t_cur - 1e-9:
-                    slots, t_cur, improved = trial, _t(plan), True
-            if not improved:
-                break
+        descend(slots, _t(cur), phi, f'phi={phi}+cd')
+    st['verdict'] = 'unknown' if best_plan is None else 'solved'
+    if best_plan is None and negotiate:
+        # 坐标下降每次重规划的槽都把其余槽当作硬障碍，等于排在规划顺序的最后，因此仍然合规
+        import multi_route
+        slots, st['verdict'] = multi_route.solve(scene, robot, planner, restrict_to_reach,
+                                                 stats=st)
+        if slots is not None:
+            t0 = _t(consider(slots, 'negotiated'))
+            for phi in phases:
+                descend(slots, t0, phi, f'negotiated+phi={phi}', strict=True)
     return best_slots, best_plan
 
 
@@ -281,12 +315,16 @@ def plan_task_joint(scene, wall, robot, planner, tm=None, start_u=None, restrict
     if start_u is None:
         tasks = sp.scene_tasks(scene)
         start_u = min(min(s[0], g[0]) for s, g, _, _ in tasks) * sp.RES + sp.RES / 2
+    st = kw.pop('stats', None)
+    st = {} if st is None else st
     slots, _ = joint_routes(scene, wall, robot, planner, tm, start_u,
-                            restrict_to_reach=restrict_to_reach, **kw)
+                            restrict_to_reach=restrict_to_reach, stats=st, **kw)
     if slots is None:                      # 没有可行候选：退回规则路线以给出失败原因
         slots = sp.plan_routes(scene, robot, planner, restrict_to_reach)
     plan = evaluate(slots, wall, robot, tm, start_u, partition, order, retract_between_turns)
-    plan.routes = 'joint'
+    plan.routes, plan.verdict = 'joint', st['verdict']
+    if plan.verdict != 'solved' and plan.status == 'success':
+        plan.status = 'no path'            # 规则路线逐条都有解但含自交：不能当作合规方案输出
     return plan
 
 
@@ -423,23 +461,105 @@ def lee_route(grid, start, goal, turn_penalty=0.0, weight_x=1.0, weight_y=1.0, c
 # ---------------------------------------------------------------------------
 # 合规检查（与规划器无关的独立实现）
 # ---------------------------------------------------------------------------
+def seg_boxes(corners):
+    """折线各段的栅格包围盒 [(x0, x1, y0, y1)]（闭区间）."""
+    return [(min(x0, x1), max(x0, x1), min(y0, y1), max(y0, y1))
+            for (x0, y0), (x1, y1) in zip(corners[:-1], corners[1:])]
+
+
+def bend_arcs(corners):
+    """每个弯的圆弧（半径 wr.BEND_RADIUS）占用的栅格 [[(x, y), …], …]，按拐点顺序."""
+    r = int(wr.BEND_RADIUS)
+    return [[(c[0] + dx, c[1] + dy)
+             for dx, dy in wr.arc_cells(wr.heading(a, c), wr.heading(c, b), r)]
+            for a, c, b in zip(corners[:-2], corners[1:-1], corners[2:])]
+
+
+def self_conflicts(corners):
+    """同一条槽中相交、重叠或净距不大于 wr.SLOT_SPACING 的不相邻段对数.
+
+    分段搜索的状态是 (x, y, 方向)，不记得走过哪里，“横槽 ≤ 50 cm + 弯曲半径”逼出的回环可能
+    与自己相交；线管不能穿过自己，所以按两条同类槽的间距检查 [假设]。
+    """
+    seg, m, n = seg_boxes(corners), wr.SLOT_SPACING, 0
+    for i, j in itertools.combinations(range(len(seg)), 2):
+        if j - i < 2:
+            continue
+        a, b = seg[i], seg[j]
+        n += max(max(a[0], b[0]) - min(a[1], b[1]), max(a[2], b[2]) - min(a[3], b[3])) <= m
+    return n
+
+
+def arc_hits(slots):
+    """K × K 矩阵：hits[k][j] = 第 k 条槽的弯管圆弧落入第 j 条槽间距区的弯数."""
+    corners = [path_cells(s) if s.cut_path else [] for s in slots]
+    arcs = [bend_arcs(c) for c in corners]
+    K = len(slots)
+    hits = [[0] * K for _ in range(K)]
+    for j in range(K):
+        for k in range(K):
+            if j == k or not corners[j]:
+                continue
+            m = (wr.SLOT_SPACING if slots[j].circuit == slots[k].circuit
+                 else wr.WEAK_CURRENT_SPACING)
+            zones = [(x0 - m, x1 + m, y0 - m, y1 + m) for x0, x1, y0, y1 in seg_boxes(corners[j])]
+            hits[k][j] = sum(any(z[0] <= x <= z[1] and z[2] <= y <= z[3]
+                                 for x, y in arc for z in zones) for arc in arcs[k])
+    return hits
+
+
+def planning_order(slots):
+    """是否存在一个规划顺序，使每条槽的弯管圆弧都避开排在它前面的槽 → (顺序, 排不进去的槽号).
+
+    逐条规划时，一条槽的圆弧必须避开已定的槽，后来的槽只要求槽线本身避开它，因此“圆弧净空”
+    是一个依赖顺序的规则。反复取出圆弧不碰其余任何槽的一条放到最后：取出一条只会放松其余槽的
+    要求，所以这个贪心是完备的；剩下的若干条互相挡住，就不存在这样的顺序。
+    """
+    hits = arc_hits(slots)
+    rest, tail = list(range(len(slots))), []
+    while rest:
+        last = next((k for k in reversed(rest)
+                     if not any(hits[k][j] for j in rest if j != k)), None)
+        if last is None:
+            break
+        rest.remove(last)
+        tail.append(last)
+    return tuple(reversed(tail)), rest
+
+
 def plan_violations(scene, slots, robot, restrict_to_reach=True):
-    """整组槽线的违规计数：单槽规范（wall_rules.violations）、高度带、槽间间距、他槽线盒."""
-    v = dict(rule=0, out_of_band=0, spacing=0, box=0)
+    """整组槽线的违规计数（应全为 0），与规划器无关：
+
+    rule         单槽规范（wall_rules.WallScene.violations）
+    out_of_band  槽线超出机械臂可切高度带的格数
+    spacing      槽线之间的间距（同类 5 cm，强弱电 30 cm）
+    box          槽线进入其他槽线盒净距的格数
+    arc          弯管圆弧：碰到其他槽线盒净距的弯数 + 找不到规划顺序的槽数（planning_order）
+    self_cross   同一条槽的不相邻段相交或过近（self_conflicts）
+    """
+    v = dict(rule=0, out_of_band=0, spacing=0, box=0, arc=0, self_cross=0)
     lo, hi = (math.ceil(robot.reach_band[0] / sp.RES), math.floor(robot.reach_band[1] / sp.RES))
-    cells = [wr.densify(path_cells(s)) if s.cut_path else [] for s in slots]
+    corners = [path_cells(s) if s.cut_path else [] for s in slots]
+    cells = [wr.densify(c) if c else [] for c in corners]
     for k, (s, c) in enumerate(zip(slots, cells)):
         if not c:
             continue
         v['rule'] += sum(scene.violations(c, s.circuit).values())
+        v['self_cross'] += self_conflicts(corners[k])
         if restrict_to_reach:
             v['out_of_band'] += sum(1 for _, y in c if not lo <= y <= hi)
+        arcs = bend_arcs(corners[k])
         for j, boxes in enumerate(scene.task_boxes):
             if j == k:
                 continue
             for b in boxes:
                 g = b.grown(wr.BOX_MARGIN)
-                v['box'] += sum(1 for x, y in c if g.x <= x < g.x + g.w and g.y <= y < g.y + g.h)
+
+                def inside(p):
+                    return g.x <= p[0] < g.x + g.w and g.y <= p[1] < g.y + g.h
+
+                v['box'] += sum(map(inside, c))
+                v['arc'] += sum(any(map(inside, arc)) for arc in arcs)
     for j, k in itertools.combinations(range(len(slots)), 2):
         if not cells[j] or not cells[k]:
             continue
@@ -448,6 +568,7 @@ def plan_violations(scene, slots, robot, restrict_to_reach=True):
             g = o.grown(m)
             if any(g.x <= x < g.x + g.w and g.y <= y < g.y + g.h for x, y in cells[k]):
                 v['spacing'] += 1
+    v['arc'] += len(planning_order(slots)[1])
     return v
 
 

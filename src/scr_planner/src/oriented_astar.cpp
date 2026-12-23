@@ -170,6 +170,9 @@ SearchResult OrientedAStar::plan(
     }
   }
   const double cw = std::max(0.0, p.cost_weight);
+  const double * layer =
+    p.cell_cost.size() == static_cast<size_t>(grid.width) * grid.height ?
+    p.cell_cost.data() : nullptr;
   const double tp = p.turn_penalty;
 
   const int width = static_cast<int>(grid.width);
@@ -242,15 +245,17 @@ SearchResult OrientedAStar::plan(
       const int axis = d % 2;
       if (!allow[axis]) {continue;}
       if (!at_start && axis == h % 2) {continue;}  // segments alternate axes
+      double arc_cost = 0.0;
       if (!at_start && r > 0) {
         bool arc_free = true;
         for (const Cell & o : arcs[h][d]) {
           if (!traversable(grid, x + o.x, y + o.y, p)) {arc_free = false; break;}
+          if (layer != nullptr) {arc_cost += layer[(y + o.y) * width + x + o.x];}
         }
         if (!arc_free) {continue;}
       }
       const double g0 = g_[s] + (at_start ? 0.0 : tp);
-      double acc = 0.0;
+      double acc = arc_cost;
       for (int k = 1; k <= max_run[axis]; ++k) {
         const int nx = x + k * kDx[d];
         const int ny = y + k * kDy[d];
@@ -265,6 +270,7 @@ SearchResult OrientedAStar::plan(
           const uint8_t c = grid.at(nx, ny);
           if (c != cost::kUnknown) {acc += cw * std::min<int>(c, 252) / 252.0;}
         }
+        if (layer != nullptr) {acc += layer[ny * width + nx];}
         if (r > 0) {
           // Legs touching a bend need r (one bend) or 2r (bends at both ends).
           const bool ends_at_goal = (nx == goal.x && ny == goal.y);

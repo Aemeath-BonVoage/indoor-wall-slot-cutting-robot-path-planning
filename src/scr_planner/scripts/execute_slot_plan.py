@@ -9,7 +9,7 @@
 summary.yaml（字段与早期版本相同，另增 recoveries、realigned、since_fix_m），以及墙面相对
 状态估计的逐周期记录 ekf_trace.csv（/task_skills/wall_estimate 与同一时刻的真值）和机械臂
 控制器的指令 / 实际关节位置 arm_state.csv（/arm_controller/controller_state，50 Hz，时间戳
-取自消息头，不受 /clock 10 Hz 发布节拍的限制）。加载了切割力插件时另写 wrench.csv：插件
+取自消息头，不受 /clock 发布节拍的限制）。加载了切割力插件时另写 wrench.csv：插件
 实际施加的力旋量（/cutting_force/wrench）、执行器预计的力旋量
 （/cutting_force/expected_wrench）与同一时刻的底盘真值位姿。
 
@@ -68,7 +68,7 @@ RECORD_FIELDS = ('station', 'u_c', 'points', 'move_dist_m', 'nav_leg', 'station_
                  'cut_s', 'sensed_lateral_mm', 'sensed_standoff_mm', 'sensed_yaw_deg', 'clamped',
                  'cut_cm', 'moved', 'cut_ok', 'origin_residual_mm', 'recoveries', 'realigned',
                  'since_fix_m')
-CLOCK_PERIOD = 0.1          # Gazebo 发布 /clock 的周期（秒）
+CLOCK_PERIOD = 0.01         # Gazebo 发布 /clock 的周期（秒，scr_description/config/gazebo.yaml）
 ARM_JOINTS = ('joint1', 'joint2', 'joint3', 'joint4')
 ARM_FIELDS = (('t', 'station', 'phase') + tuple(f'ref_{j}' for j in ARM_JOINTS)
               + tuple(f'act_{j}' for j in ARM_JOINTS))
@@ -136,8 +136,8 @@ class SlotRecorder:
         """
         细粒度仿真时间（秒）.
 
-        节点时钟跟随 /clock，Gazebo 以 10 Hz 发布，分辨率只有 0.1 s；真值里程计的消息头
-        带仿真时间、50 Hz。没有该话题时退回节点时钟。
+        节点时钟跟随 /clock（100 Hz；2026-12 之前的运行为 10 Hz，分辨率只有 0.1 s），与真值
+        不是同一时刻的样本；真值里程计的消息头带仿真时间、50 Hz。没有该话题时退回节点时钟。
         """
         return self._t_fine if self._t_fine is not None else self.now()
 
@@ -183,8 +183,8 @@ class SlotRecorder:
         # 后按事件时间重新标注（relabel），与状态消息的送达延迟无关：
         # - 按时间表提前发布的阶段（detail = scheduled）取消息里的生效时刻，晚到也不影响；
         # - 即时状态取到达时刻（与逐点执行的标注方式相同），并丢弃生效时刻在它之后的旧时间表
-        #   （例如轨迹被中止）。它的时间戳取自技能服务器的节点时钟（/clock，10 Hz），真实
-        #   发布时刻在时间戳之后 0.1 s 以内，到达时刻超出这个范围（送达延迟）时取其上界
+        #   （例如轨迹被中止）。它的时间戳取自技能服务器的节点时钟（/clock），真实发布
+        #   时刻在时间戳之后一个 /clock 周期以内，到达时刻超出这个范围（送达延迟）时取其上界
         with self._lock:
             now = self.fine_now()
             if msg.detail == 'scheduled':

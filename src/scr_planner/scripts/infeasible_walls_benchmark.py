@@ -10,6 +10,9 @@
   python3 src/scr_planner/scripts/infeasible_walls_benchmark.py [--jobs 2] [--out <dir>]
       [--results docs/experiments/task_planning/data/results.csv] [--time-model traj_v1]
 
+“无解”指逐条规划（task_plan.NEGOTIATE = False）没有找到方案。报告中的数据是在引入协商式布线
+之前得到的，复现时加 --no-negotiate。
+
 输出（默认 docs/experiments/room_planning/data/）：
   infeasible_walls.csv         每面墙一行：诊断结果与排序第一的替代方案
   infeasible_alternatives.csv  每面墙 × 每一级一行
@@ -38,7 +41,8 @@ WALL = sp.WallFrame((0.0, 0.0), (6.0, 0.0))
 _G = {}
 
 
-def _init(tm_name):
+def _init(tm_name, negotiate=True):
+    tp.NEGOTIATE = negotiate
     _G.update(planner=OrientedAStar(), robot=sp.RobotModel(), tm=sp.TimeModel.preset(tm_name))
 
 
@@ -109,6 +113,7 @@ def main():
     ap.add_argument('--jobs', type=int, default=2)
     ap.add_argument('--time-model', default='traj_v1', choices=sorted(sp.TIME_MODELS))
     ap.add_argument('--limit', type=int, default=0)
+    ap.add_argument('--no-negotiate', action='store_true')
     args = ap.parse_args()
     with open(args.results) as f:
         seeds = sorted(int(r['seed']) for r in csv.DictReader(f)
@@ -118,7 +123,8 @@ def main():
     os.makedirs(args.out, exist_ok=True)
     t0 = time.time()
     walls, alts = [], []
-    with mp.Pool(min(args.jobs, 2), initializer=_init, initargs=(args.time_model,)) as pool:
+    with mp.Pool(min(args.jobs, 2), initializer=_init,
+                 initargs=(args.time_model, not args.no_negotiate)) as pool:
         for i, (w, rows) in enumerate(pool.imap(run, seeds)):
             walls.append(w)
             alts += rows

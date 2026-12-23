@@ -111,6 +111,15 @@ struct SearchParams
   /// run_cost_x[k]: extra cost of one horizontal segment that is k cells long
   /// (>= 0; k beyond the vector size costs 0).
   std::vector<double> run_cost_x;
+
+  /// Optional extra cost per cell (row-major, width * height values >= 0;
+  /// any other size = no layer).  It is added for every cell entered and, when
+  /// bend_radius > 0, for every cell of the arc at a bend.  Unlike cost_weight
+  /// it is not limited to 8 bits.  Negotiated multi-slot routing
+  /// (python/multi_route.py) uses it to price, instead of forbid, the clearance
+  /// zones of the other slots.  The heuristic ignores it, so the search stays
+  /// optimal but expands more states.
+  std::vector<double> cell_cost;
 };
 
 enum class Status

@@ -25,5 +25,5 @@ options:
   restrict_to_reach: true     # 只在机械臂够得到的高度带内规划
   retract_between_turns: true # 改变刀片角度前先退刀
   duration: 2.0               # 机械臂每个点的运动时间（s）
-  partition: dp               # dp / greedy / per_slot（基线：每条槽各自划分）
+  partition: dp               # dp / cover（最少停靠站）/ greedy / per_slot（基线：每条槽各自划分）
   order: sweep                # sweep / slot_by_slot（基线：逐条槽、每条从左到右）
