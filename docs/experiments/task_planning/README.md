@@ -475,6 +475,7 @@ c_ab + c_ba ≡ J_ab (mod 2)
 - **两步的大小**（非承重墙，后一步相对前一步）：分段感知 DP 省 1.8 % / 0.6 % / 1.2 %，联合选线再省 3.5 % / 1.2 % / 2.3 %。按秒计，联合规划相对集合覆盖平均省 13.9 / 3.4 / 35.1 s，与每个机械臂点的代价（2.03 / 0.50 / 5.13 s）同向；`cut_brick_v1` 的百分比不高，是因为切割本身占了大部分时间。
 - 从集合覆盖到 DP、从 DP 到联合规划，后一步的候选都包含前一步，按构造不会更慢，所以这里只比较大小，不做检验。逐槽划分到集合覆盖没有这个保证：三个模型下分别有 2、1、5 面墙合并后反而更慢，因为合并的窗口多切断了横段，机械臂点更多。
 - **离下界已经很近**：联合规划在非承重配对墙上与下界的平均差距为 0.2–0.5 %。在“停下来切、每站 12 cm”的执行方式与这些时间模型下，这些墙上的选线与停靠站已经没有多少余地，再要明显缩短时间需要改变执行方式 [推测]。这一判断只对配对墙成立：有方案的非承重墙共 201 面，加上基线方法规划不出的那些较难的墙之后，平均差距为 3.2 % / 4.0 % / 4.5 %（`traj_v1` / `align_v3` / `cut_brick_v1`），最大 47–68 %。
+- **重新标定的时间模型不改变这些结论。** 执行程序改动之后重新标定的 `traj_v2`（每站固定开销由 4.77 s 变为 5.21 s，[来源](../other_walls/README.md#51-耗时)）下，三类墙的节省为 0.96 % / 1.70 % / 1.79 %（`traj_v1` 为 1.01 % / 1.79 % / 1.88 %），达到下界的墙数相同；两种方法的站数在 154 面配对的非承重墙上全部相同，每站多出的时间互相抵消。逐面对照见 [`two_stage/recalibration.csv`](two_stage/recalibration.csv)。
 
 ### 按总体的证书
 
@@ -549,8 +550,8 @@ python3 src/scr_planner/scripts/task_planning_report.py docs/experiments/task_pl
 python3 src/scr_planner/scripts/task_planning_benchmark.py --scenes 400 --seed0 1000 --jobs 2 --no-negotiate
 python3 src/scr_planner/scripts/task_planning_benchmark.py --sensitivity --scenes 120 --seed0 1000 --no-negotiate
 python3 src/scr_planner/scripts/task_planning_report.py
-# 第二阶段与已发表基线：三个时间模型各约 20 min，就近引线约 12 min（2 个进程）
-for m in traj_v1 align_v3 cut_brick_v1; do
+# 第二阶段与已发表基线：四个时间模型各约 20 min，就近引线约 12 min（2 个进程）
+for m in traj_v1 traj_v2 align_v3 cut_brick_v1; do
   python3 src/scr_planner/scripts/task_planning_benchmark.py --jobs 2 --time-model $m \
       --methods per_slot,set_cover,current,joint_seq,joint,lower_bound \
       --out docs/experiments/task_planning/two_stage/$m/data
@@ -580,7 +581,7 @@ python3 src/scr_planner/scripts/plan_wall_slots.py src/scr_planner/config/wall_t
 | [`example/`](example/) | 示例墙（种子 1121）的任务文件及两种方法的规划结果（`align_v1`） |
 | [`align_v2/`](align_v2/) | 用 `align_v2` 时间模型重跑的原始数据（`align_v2/data/`）、统计结果、图，以及 room3 南墙示例任务的规划文件（`align_v2/example_room3/`） |
 | [`align_v3/`](align_v3/) | 用 `align_v3`（当时的默认）重跑的原始数据（`align_v3/data/`）、统计结果与图；room3 南墙示例任务的规划文件与 Gazebo 执行数据在 [`plan_validation/`](../plan_validation/) |
-| [`two_stage/`](two_stage/) | 第二阶段与已发表基线：四组原始数据（`traj_v1/`、`align_v3/`、`cut_brick_v1/`、`nearest_feed/` 下的 `data/results.csv`）、统计结果（`identity`、`solved`、`second_stage`、`planning_time`、`waterfall`、`certificates`、`more_restarts`、`shared_window` 各一个 CSV）与图 3–5 |
+| [`two_stage/`](two_stage/) | 第二阶段与已发表基线：五组原始数据（`traj_v1/`、`traj_v2/`、`align_v3/`、`cut_brick_v1/`、`nearest_feed/` 下的 `data/results.csv`）、统计结果（`identity`、`solved`、`second_stage`、`planning_time`、`waterfall`、`certificates`、`recalibration`、`more_restarts`、`shared_window` 各一个 CSV）与图 3–5 |
 | [`scope_checks.csv`](scope_checks.csv) | 每面墙的站位离墙端的最大可能距离；已证明无解的 25 面去掉高度带后的结论 |
 
 正文三组数据（`data/`、`align_v2/`、`align_v3/`）是在只有逐条规划时生成的。用当前代码复现要加 `--no-negotiate`；其中的 `violations` 列由扩展前的检查器给出，重跑时种子 1229、1248 会报出自交（分别 2 处与 5 处），其余各列相同。

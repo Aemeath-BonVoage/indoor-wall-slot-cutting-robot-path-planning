@@ -4,7 +4,7 @@
 
   python3 src/scr_planner/scripts/plan_wall_slots.py <task.yaml> <plan.yaml>
       [--routes=rule|joint] [--partition=dp|cover|greedy|per_slot] [--order=sweep|slot_by_slot]
-      [--time-model=traj_v1|align_v3|align_v2|align_v1] [--no-negotiate]
+      [--time-model=traj_v1|traj_v2|cut_brick_v1|align_v3|align_v2|align_v1] [--no-negotiate]
 
 --routes=rule（默认）：逐条槽按开槽规范代价选线，再划分停靠站；
 --routes=joint：槽线与停靠站联合规划，最小化预测执行时间（task_plan.py，

@@ -295,10 +295,10 @@ class TimeModel:
 
     默认值为当前默认执行路径（行为树任务层；精对位为 AprilTag 标记地图 + 激光 EKF + 横移
     比例估计，横移前机械臂回到观测位姿；机械臂连续轨迹，进给 0.05 m/s）的标定结果，即
-    TIME_MODELS['traj_v1']。此前执行路径下的标定保留为 TIME_MODELS['align_v1'] / ['align_v2'] /
-    ['align_v3']，用于复现此前的报告。标定数据与方法见 calibrate_time_model.py、
-    docs/experiments/plan_validation 与 docs/experiments/arm_trajectory。仿真、执行代码或
-    arm_motion.* 参数改动后应重标定。
+    TIME_MODELS['traj_v1']；程序改动之后的重新标定为 ['traj_v2']，给出的方案几乎相同，预测现在的
+    耗时更准。此前执行路径下的标定保留为 ['align_v1'] / ['align_v2'] / ['align_v3']，用于复现
+    此前的报告。标定数据与方法见 calibrate_time_model.py、docs/experiments/plan_validation、
+    arm_trajectory 与 other_walls。仿真、执行代码或 arm_motion.* 参数改动后应重标定。
     """
     t_settle: float = 4.77      # 每站：横移启停 + 到位 + 测残差 + 回观测位姿 + 轨迹起始提前量
     v_strafe: float = 0.1036    # 沿墙横移的等效速度（m/s）
@@ -346,6 +346,12 @@ TIME_MODELS = {
     # 按阶段拟合，切割阶段对点数回归、进给取指令值（method traj --feed=0.05），每站 RMSE
     # 0.31 s，逐次运行留一交叉验证 0.31 s
     'traj_v1': TimeModel(),
+    # 执行方式同 traj_v1；仿真时钟、到位判定与传感器接收改动之后按现在的程序重新标定，标定数据含
+    # 1 m 以上的横移：other_walls/runs 第一轮（种子 31–36）与 execution_issues/runs/
+    # clock100_wall_s41、_s42 共 100 站，method traj --feed=0.05，每站 RMSE 0.41 s，逐次运行留一
+    # 交叉验证 0.42 s。在没有参与标定的 6 次运行上，各站耗时之和相差 −1.1 % 至 +2.0 %。预测现在的
+    # 耗时用它；规划基准仍按 traj_v1 计算，两者给出的方案几乎相同（见 other_walls 5.1 节）
+    'traj_v2': TimeModel(t_settle=5.21, v_strafe=0.1002, t_point=0.492),
     # 带切割力的切割参数（scr_arm_controller/config/arm_motion_cutting.yaml：烧结砖，进给由
     # 切割力模型限制为 5.5 mm/s、下刀 2.5 mm/s，进给建立 2 s，接触点停顿，切完等待 1 s；
     # 定点保持为扰动观测器 + 前馈）：cutting_force/runs/dobff_f5.5_joint_s1、_s2、

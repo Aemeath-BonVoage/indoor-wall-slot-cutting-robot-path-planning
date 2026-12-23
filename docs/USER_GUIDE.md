@@ -484,7 +484,7 @@ python3 src/scr_planner/scripts/plan_wall_slots.py src/scr_planner/config/wall_t
 | `--no-negotiate` | — | 只用于 `--routes=joint`：关闭第二阶段的协商式布线。默认在逐条规划找不到方案时自动启用；复现第二阶段加入之前的结果时关闭 |
 | `--partition=dp\|cover\|greedy\|per_slot` | 任务文件 `options.partition`，未设时 `dp` | 停靠站划分：分段感知的 DP、最小集合覆盖（已发表方法的做法，作基线）、早期的贪心、逐槽划分 |
 | `--order=sweep\|slot_by_slot` | 任务文件 `options.order`，未设时 `sweep` | 访问顺序 |
-| `--time-model=traj_v1\|align_v3\|align_v2\|align_v1` | `traj_v1` | 预测执行时间所用的时间模型预设（[7.5](#75-执行时间模型)）；也可在任务文件 `options.time_model` 中指定 |
+| `--time-model=traj_v1\|traj_v2\|cut_brick_v1\|align_v3\|align_v2\|align_v1` | `traj_v1` | 预测执行时间所用的时间模型预设（[7.5](#75-执行时间模型)）；也可在任务文件 `options.time_model` 中指定 |
 
 也可以运行 ROS 节点 `wall_slot_planner_node.py`（参数 `task_file`、`output_file`），它额外在 `/wall_slot_plan/markers` 发布 RViz 显示。
 
@@ -574,27 +574,28 @@ ros2 param set /task_skills arm_motion.mode point_to_point                      
 
 | 预设 | 对应的执行路径 | 标定方法 | `t_settle` | `v_strafe` | `t_point` |
 |---|---|---|---|---|---|
-| `traj_v1`（默认） | 当前默认：同 `align_v3`，机械臂为连续轨迹，`v_feed` = 0.05 m/s（44 站，每站 RMSE 0.31 s） | `traj` | 4.77 s | 0.1036 m/s | 0.501 s |
+| `traj_v1`（默认） | 同 `align_v3`，机械臂为连续轨迹，`v_feed` = 0.05 m/s（44 站，每站 RMSE 0.31 s）。规划基准按它计算 | `traj` | 4.77 s | 0.1036 m/s | 0.501 s |
+| `traj_v2` | 执行方式同上，按现在的程序重新标定（100 站，每站 RMSE 0.41 s）。预测现在的耗时用它 | `traj` | 5.21 s | 0.1002 m/s | 0.492 s |
 | `cut_brick_v1` | 带切割力的参数（`arm_motion_cutting.yaml`，烧结砖，`v_feed` = 0.0055 m/s；44 站，每站 RMSE 0.54 s）。不是默认值 | `traj` | 4.86 s | 0.0972 m/s | 5.134 s |
 | `align_v3` | 行为树任务层，标记地图 + 横移比例估计，横移前回观测位姿，机械臂逐点执行（44 站，每站 RMSE 0.22 s） | `phases-reg` | 4.70 s | 0.0971 m/s | 2.030 s |
 | `align_v2` | 行为树改造之前、精对位第二版、单标记，`/odom` 为真值 | `phases` | 2.83 s | 0.0984 m/s | 2.049 s |
 | `align_v1` | 第一版精对位，用于复现早期报告的数字 | `joint` | 4.40 s | 0.0945 m/s | 2.034 s |
 
-`plan_wall_slots.py`、`task_planning_benchmark.py` 与 `task_planning_report.py` 都接受 `--time-model`，默认 `traj_v1`。`traj_v1` 对未参与标定的联合规划预测 160.9 s，实测 159.9–160.3 s。逐点执行时，`align_v3` 对 5 次未参与标定的运行（联合规划、规则路线与 11 站规划）预测各站耗时之和的误差为 −1.7 … +0.7 s（≤ 0.7 %）；`align_v2` 每次运行低估 18–21 s，只用于复现此前的报告（[plan_validation](experiments/plan_validation/README.md)）。
+`plan_wall_slots.py`、`task_planning_benchmark.py` 与 `task_planning_report.py` 都接受 `--time-model`：前者默认 `traj_v1`，后两者默认 `align_v3`。`traj_v1` 对未参与标定的联合规划预测 160.9 s，当时实测 159.9–160.3 s；此后程序有过改动（仿真时钟、到位判定、传感器接收），现在的运行比它长 2 %–5 %，`traj_v2` 在没有参与标定的 6 次运行上相差 −1.1 % 至 +2.0 %（[新墙面报告 5.1 节](experiments/other_walls/README.md#51-耗时)）。两者给出的方案几乎相同（400 面随机墙中有方案的 320 面，318 面相同或等价），默认值保留 `traj_v1`，与存档的基准一致。逐点执行时，`align_v3` 对 5 次未参与标定的运行（联合规划、规则路线与 11 站规划）预测各站耗时之和的误差为 −1.7 … +0.7 s（≤ 0.7 %）；`align_v2` 每次运行低估 18–21 s，只用于复现此前的报告（[plan_validation](experiments/plan_validation/README.md)）。
 
 用新的执行记录（实验记录器的结果目录）重标定：
 
 ```bash
 python3 src/scr_planner/scripts/calibrate_time_model.py /tmp/run_a /tmp/run_b \
-    --method=phases-reg --compare=align_v1,align_v2,align_v3 --loo
+    --method=traj --feed=0.05 --compare=traj_v1,traj_v2 --loo
 ```
 
 | 选项 | 说明 |
 |---|---|
 | `--method=joint`（默认） | 三个参数对每站总耗时整体最小二乘 |
 | `--method=phases` | 分阶段：横移阶段回归，`t_point` = 切割总时间 / 总点数，其余为固定开销均值；对少数站上的偶发停顿不敏感（`align_v2` 用此法） |
-| `--method=phases-reg` | 同 `phases`，但切割阶段也回归 `cut_s = c_cut + 点数 × t_point`，截距计入每站固定开销（`align_v3` 用此法） |
-| `--method=traj [--feed=<m/s>]` | 连续轨迹：横移阶段回归，切割阶段对点数回归，进给取指令值（`traj_v1` 用此法） |
+| `--method=phases-reg` | 同 `phases`，但切割阶段也回归 `cut_s = c_cut + 点数 × t_point`，截距计入每站固定开销（`align_v3` 用此法，只适用于逐点执行 `arm_motion.mode: point_to_point` 的记录） |
+| `--method=traj [--feed=<m/s>]` | 连续轨迹：横移阶段回归，切割阶段对点数回归，进给取指令值（`traj_v1`、`traj_v2` 用此法） |
 | `--compare=<预设,...>` | 在同一批数据上评估已有预设的每站 RMSE、平均偏差与各站之和的误差 |
 | `--loo` | 逐次运行留一交叉验证的每站 RMSE |
 

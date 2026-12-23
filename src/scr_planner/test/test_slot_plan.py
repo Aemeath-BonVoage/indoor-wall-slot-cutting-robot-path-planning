@@ -475,3 +475,34 @@ def test_traj_time_model_reproduces_calibration():
     assert st['rmse'] < 0.5
     total = cal.arrays(val)['y'].sum() / 2
     assert all(abs(e) < 0.02 * total for e in st['total_err'])
+
+
+WALL_RUNS = os.path.join(EXPERIMENTS, 'other_walls', 'runs')
+
+
+@pytest.mark.skipif(not os.path.isdir(WALL_RUNS), reason='experiment data not in this tree')
+def test_recalibrated_time_model(planner):
+    """traj_v2 由第一轮新墙面与示例墙的运行复现；示例任务的方案与 traj_v1 相同."""
+    sys.path.insert(0, os.path.join(PKG, 'scripts'))
+    import calibrate_time_model as cal
+    walls = ('left', 'strafe', 'bearing', 'dense', 'outside', 'negotiated')
+    first = [os.path.join(WALL_RUNS, f'{w}_s{31 + i}') for i, w in enumerate(walls)]
+    first += [os.path.join(EXPERIMENTS, 'execution_issues', 'runs', f'clock100_wall_s{s}')
+              for s in (41, 42)]
+    v1, tm = sp.TimeModel.preset('traj_v1'), sp.TimeModel.preset('traj_v2')
+    t_settle, v, t_point, v_feed = cal.fit_traj(cal.arrays(cal.load(first)), tm.v_feed)
+    assert t_settle == pytest.approx(tm.t_settle, abs=0.005)
+    assert v == pytest.approx(tm.v_strafe, abs=5e-5)
+    assert t_point == pytest.approx(tm.t_point, abs=5e-4)
+    assert v_feed == tm.v_feed == v1.v_feed
+    # 没有参与标定的第二轮：各站耗时之和相差不到 2.5 %，每一次都比 traj_v1 准
+    for i, w in enumerate(walls):
+        a = cal.arrays(cal.load([os.path.join(WALL_RUNS, f'{w}_s{37 + i}')]))
+        e2, e1 = (a['y'].sum() / cal.predict(cal.preset_params(m), a).sum() - 1 for m in (tm, v1))
+        assert abs(e2) < 0.025 and abs(e2) < abs(e1)
+    cfg = yaml.safe_load(open(os.path.join(PKG, 'config', 'wall_task_room3_south.yaml'),
+                              encoding='utf-8'))
+    scene, wall = sp.scene_from_config(cfg)
+    a, b = (sp.plan_task(scene, wall, ROBOT, planner, tm=m) for m in (v1, tm))
+    assert [(s.u_lo, s.u_hi, s.u_c) for s in a.stations] == \
+        [(s.u_lo, s.u_hi, s.u_c) for s in b.stations]

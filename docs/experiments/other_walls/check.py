@@ -16,6 +16,9 @@ time_error_same_version_pct 为事后加入的核对，不作判据：traj_v1 �
 开销随之变化。用同一版程序在原来那面墙上的两次运行（SAME_VERSION）求出每站平均多用的时间，加到
 预测上再比较，用来区分偏差来自换墙还是来自程序的改动。
 
+time_model.csv 为重新标定的检验，同样在看到结果之后加入：held_out_runs 用第一轮与 SAME_VERSION 共 8 次
+运行拟合（即预设 traj_v2），预测第二轮的 6 次；held_out_wall 逐面留出，拟合时不用这面墙的任何运行。
+
 runs_covered/ 是标记铺满作业范围（tags_covered.yaml）时同样六面墙、同样打滑种子的运行（README 第 6 节）。
 判据同样在运行前定下：每次运行、每一站的刀尖沿墙误差（补偿后）都不超过 3 mm，即槽线覆盖率的容差。离线的
 预测取自 far_stations.csv 的 covered 行。
@@ -33,7 +36,9 @@ import yaml
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, '..', '..'))
 sys.path.insert(0, os.path.join(HERE, '..', 'along_wall_accuracy'))
-sys.path.insert(0, os.path.join(HERE, '..', '..', '..', 'src', 'scr_planner', 'python'))
+for sub in ('python', 'scripts'):
+    sys.path.insert(0, os.path.join(HERE, '..', '..', '..', 'src', 'scr_planner', sub))
+import calibrate_time_model as ctm  # noqa: E402
 from pooled_accuracy import tip_errors  # noqa: E402
 from slot_plan import TimeModel  # noqa: E402
 
@@ -77,6 +82,41 @@ def print_extra_time(rows):
     print(f'新墙面 {len(y)} 站：每站多用的时间平均 {y.mean():.2f}、中位数 {np.median(y):.2f} s；拟合为 '
           f'{b[0]:.2f} ± {se[0]:.2f} s + {b[1]:.2f} ± {se[1]:.2f} s/m × 横移距离 + '
           f'{b[2]:.3f} ± {se[2]:.3f} × 切割时间')
+
+
+def time_model_check(root):
+    """重新标定时间模型并在没有参与拟合的运行上检验 → time_model.csv 的各行."""
+    def name(d):
+        return os.path.basename(d).rsplit('_s', 1)
+
+    def fit(dirs):
+        return ctm.fit_traj(ctm.arrays(ctm.load(dirs)), feed=0.05)
+
+    def error(q, d):
+        a = ctm.arrays(ctm.load([d]))
+        return round(100.0 * float(a['y'].sum() / ctm.predict(q, a).sum() - 1.0), 2)
+
+    def rows(check, q, dirs):
+        return [dict(check=check, wall=name(d)[0], seed=int(name(d)[1]),
+                     t_settle_s=round(q[0], 3), v_strafe=round(q[1], 4), t_point_s=round(q[2], 4),
+                     traj_v1_error_pct=error(ctm.preset_params(TimeModel.preset('traj_v1')), d),
+                     error_pct=error(q, d)) for d in dirs]
+    new = [os.path.join(root, f'{w}_s{31 + i + 6 * k}') for k in range(2)
+           for i, w in enumerate(ROLES)]
+    first = new[:6] + [os.path.join(HERE, '..', 'execution_issues', 'runs', d)
+                       for d in SAME_VERSION]
+    q = fit(first)
+    out = rows('calibration', q, first) + rows('held_out_runs', q, new[6:])
+    for w in (*ROLES, name(first[-1])[0]):
+        out += rows('held_out_wall', fit([d for d in first if name(d)[0] != w]),
+                    [d for d in new + first[6:] if name(d)[0] == w])
+    for check in ('calibration', 'held_out_runs', 'held_out_wall'):
+        for k in ('traj_v1_error_pct', 'error_pct'):
+            e = [r[k] for r in out if r['check'] == check]
+            print(f'{check} {k}：{len(e)} 次，{min(e):+.2f} 至 {max(e):+.2f} %，绝对值的中位数 '
+                  f'{statistics.median(map(abs, e)):.2f} %，±2 % 以内 '
+                  f'{sum(abs(x) <= 100 * TIME_TOL for x in e)} 次')
+    return out
 
 
 def run_row(d, pred, bands, extra):
@@ -269,7 +309,7 @@ def write(name, rows, fields):
         w.writerows(rows)
 
 
-def figure(rows, pred, out):
+def figure(rows, pred, held_out, out):
     import figstyle as fs
     fig, (a, b) = fs.subplots(1, 2, width='double', height=2.4)
     names = {'left': 'Left sweep', 'strafe': 'Long strafe', 'bearing': 'Load-bearing',
@@ -285,12 +325,17 @@ def figure(rows, pred, out):
                label='predicted mean' if i == 0 else None)
         for k, r in enumerate(x for x in rows if x['wall'] == w and 'measured_s' in x):
             x = i + (k - 0.5) * 0.2
-            a.plot(x, r['time_error_pct'], **fs.marker('proposed', ms=3.8))
+            a.plot(x, r['time_error_pct'], label='as predicted before the runs' if i == k == 0
+                   else None, **fs.marker('proposed', ms=3.8))
+            if (w, r['seed']) in held_out:
+                a.plot(x, held_out[w, r['seed']], label='recalibrated, held-out run' if i == 0
+                       else None, **fs.marker('alt', ms=3.8, mfc='white'))
             b.plot(x, r['est_max_mm'], label='Gazebo run' if i == k == 0 else None,
                    **fs.marker('proposed', ms=3.8))
     a.axhline(0, color=fs.GREY, lw=0.5)
     top = max([3.0] + [1.15 * abs(r['time_error_pct']) for r in rows if 'measured_s' in r])
-    a.set_ylim(-top, top)
+    a.set_ylim(-3.0, 1.35 * top)
+    a.legend(loc='upper left', fontsize=6.5, ncol=2)
     for ax in (a, b):
         ax.set_xticks(range(len(ROLES)))
         ax.set_xticklabels([names[w] for w in ROLES], fontsize=7)
@@ -326,7 +371,11 @@ def main():
     print(f'{n} 次运行：完成全部停靠站 {sum(r["stations_done"] == r["stations"] for r in rows)}，'
           f'耗时判据通过 {sum(r["time_ok"] for r in rows)}，误差判据通过 '
           f'{sum(r["est_ok"] for r in rows)}')
-    figure(rows, pred, os.path.join(HERE, 'fig_other_walls.png'))
+    model = time_model_check(root)
+    write('time_model.csv', model, model[0].keys())
+    figure(rows, pred, {(r['wall'], r['seed']): r['error_pct'] for r in model
+                        if r['check'] == 'held_out_runs'},
+           os.path.join(HERE, 'fig_other_walls.png'))
     stations = [r for root in TAGS if os.path.isdir(os.path.join(HERE, root))
                 for r in station_rows(root)]
     write('stations_summary.csv', stations, stations[0].keys())

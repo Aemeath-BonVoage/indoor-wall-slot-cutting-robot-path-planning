@@ -6,6 +6,7 @@
 
 out_dir 默认 docs/experiments/task_planning/two_stage，读取其下由 task_planning_benchmark.py 写的
   traj_v1/data、align_v3/data、cut_brick_v1/data   400 面墙（种子 1000–1399），随机引线点
+  traj_v2/data                                    同样的墙，重新标定的时间模型
   nearest_feed/data                               同样的墙，就近引线（traj_v1）
 并与引入第二阶段之前提交的 results.csv 逐列比较（COMMITTED）。
 
@@ -14,8 +15,9 @@ out_dir 默认 docs/experiments/task_planning/two_stage，读取其下由 task_p
   solved.csv        各槽数：逐条规划 / 协商 / 已证明无解 / 未知
   second_stage.csv  逐条规划无解的每面墙一行：结论、耗时、绕行、与替代方案的比较
   planning_time.csv 规划耗时，按结论分组（traj_v1）
-  waterfall.csv     逐槽划分 → 集合覆盖 → DP → 联合规划 → 下界，三个时间模型
+  waterfall.csv     逐槽划分 → 集合覆盖 → DP → 联合规划 → 下界，四个时间模型
   certificates.csv  已证明最优的比例，按总体（task_planning_report.certificates）
+  recalibration.csv 换成重新标定的时间模型后方案有变化的墙（traj_v1 → traj_v2）
   fig_two_stage、fig_waterfall、fig_second_stage_example（PNG 与 PDF，样式见 docs/figstyle）
 --verify-proof：在全部有方案的多槽非承重墙上重新规划，核对方案满足无解证明所用的条件（该条件是
 必要条件，任何一个反例都说明证明有错），约 5 min。
@@ -297,6 +299,26 @@ def waterfall(model, S):
     return rows
 
 
+def recalibration(a, b):
+    """两个时间模型下的联合规划：槽线、停靠站完全相同的墙数；其余的墙逐面一行."""
+    keys = ('stations', 'points', 'travel_m', 'length_m', 'turns')
+    assert all(outcome(a[s]) == outcome(b[s]) for s in a)
+    both = [s for s in a if compliant(a[s]['joint'])]
+    rows = []
+    for s in both:
+        x, y = a[s]['joint'], b[s]['joint']
+        if x['routes'] == y['routes'] and all(x[k] == y[k] for k in keys):
+            continue
+        rows.append(dict(seed=s, **{f'{k}_{m}': f'{r[k]:g}' for k in keys
+                                    for m, r in (('traj_v1', x), ('traj_v2', y))},
+                         equal_time=int(all(x[k] == y[k] for k in keys[:3]) and
+                                        abs(x['length_m'] - y['length_m']) < 0.02)))
+    print(f'traj_v1 → traj_v2：有方案的 {len(both)} 面中 {len(both) - len(rows)} 面方案完全相同，'
+          f"{sum(r['equal_time'] for r in rows)} 面换成站数、点数与横移都相同的另一条路线，"
+          f"{sum(not r['equal_time'] for r in rows)} 面不同")
+    return rows
+
+
 # ---------------------------------------------------------------------------
 # 图
 # ---------------------------------------------------------------------------
@@ -459,11 +481,14 @@ def main():
     recheck(rows, os.path.join(DOCS, 'room_planning'))
     if '--verify-proof' in sys.argv:
         verify_proof(S)
+    data['traj_v2'] = read(os.path.join(out, 'traj_v2', 'data'))
+    write_csv(os.path.join(out, 'recalibration.csv'), recalibration(S, data['traj_v2']))
+    models = ('align_v3', 'traj_v1', 'traj_v2', 'cut_brick_v1')
     print('基线瀑布（配对墙：四种方法都有合规方案）')
-    wf = [r for m in ('align_v3', 'traj_v1', 'cut_brick_v1') for r in waterfall(m, data[m])]
+    wf = [r for m in models for r in waterfall(m, data[m])]
     write_csv(os.path.join(out, 'waterfall.csv'), wf)
     certs = []
-    for m in ('align_v3', 'traj_v1', 'cut_brick_v1'):
+    for m in models:
         print(f'{m}（T − LB ≤ {CERT} s）', end='')
         c = certificates(data[m], STEPS[:-1], STEPS[:-1])
         print_certificates(c)
