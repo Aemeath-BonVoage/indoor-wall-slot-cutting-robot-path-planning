@@ -89,8 +89,8 @@ def in_simulation(name, params, tests):
     with open(log_path, 'w') as log:
         sim = subprocess.Popen(
             ['ros2', 'launch', 'scr_description', 'gazebo.launch.py', 'gui:=false',
-             'plant:=wheels', 'cutting_force:=true', 'cutting_force_params:=apply_to=base',
-             f'base_params:={params}'],
+             'plant:=wheels', 'cutting_force:=true', 'cutting_force_params:=apply_to=base']
+            + ([f'base_params:={params}'] if params else []),
             env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
         try:
             rclpy.init()

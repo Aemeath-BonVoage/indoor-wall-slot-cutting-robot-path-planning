@@ -19,7 +19,8 @@
 
 合并规则（只看配置，不看结果）
   1. 范围：EXPERIMENTS 列出的各实验中有 stations.csv 与 task_layer.log 的运行，即改用编码器误差
-     模型的轮式里程计之后的全部整墙运行；作废运行（gazebo_runs_discarded/）不计；
+     模型的轮式里程计之后的全部整墙运行；作废运行（gazebo_runs_discarded/）不计；仿真时钟改为
+     100 Hz、传感器改为分线程接收之后的运行（LATER）在各自的报告中单独给出，也不计；
   2. 配置由运行自身的记录读出：标记地图、是否在线估计、定点保持控制律取自 task_layer.log，横移
      比例取自 summary.yaml，打滑种子、切割力与编码器误差开关取自 command.txt；
   3. 11 个停靠站全部完成、编码器误差开启、不加切割力、估计横移比例、标记地图间距 0.6 m 的运行按
@@ -73,6 +74,7 @@ EXPERIMENTS = ('along_wall_accuracy/runs', 'plan_validation/runs', 'arm_trajecto
                'cutting_force/runs', 'execution_issues/runs', 'tag_map_estimation/gazebo_runs',
                'tag_map_estimation/gazebo_runs_defaults')
 DEFAULTS = 'tag_map_estimation/gazebo_runs_defaults'
+LATER = re.compile(r'(clock100_wall_|mu0\.)')
 LIMIT = 6.0             # 图 (b) 的坐标范围（mm）
 STANDOFF = 0.70         # 精对位的目标离墙距离（米）
 # 标记间距 0.6 m + 横移比例估计的各组
@@ -142,6 +144,8 @@ def run_dirs():
     for exp in EXPERIMENTS:
         for f in sorted(glob.glob(os.path.join(DOCS, 'experiments', exp, '*', 'stations.csv'))):
             d = os.path.dirname(f)
+            if LATER.match(os.path.basename(d)):
+                continue
             if os.path.exists(os.path.join(d, 'task_layer.log')):
                 out.append((exp, d))
     return out
