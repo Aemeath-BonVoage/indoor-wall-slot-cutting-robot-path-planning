@@ -583,6 +583,7 @@ M = 10 N·m、δ = 1 mm、x_t = 0.735 m 时 ω_n ≈ 90 rad/s（14 Hz）。现�
 - 摩擦与定点保持两项约束对应的力旋量与材料无关（最不利位置的横槽：16.0 N、12.1 N·m，以及 9.4 N、7.1 N·m），材料只决定这个力对应多大的进给。因此**起约束作用的不是主轴功率，而是平台本身**：30.5 kg 的底盘在 μ = 0.3、安全系数 1.5 下允许的进给只有 67 % 功率所允许的 61 %。
 - 默认的保持限幅（偏航指令 0.5 rad/s）比摩擦更早起约束，烧结砖只能到 2.7 mm/s；要用到摩擦允许的 5.5 mm/s，需要同时放宽 `hold.max_ang` 与底盘的 `base_max_ang_accel`。
 - 上限随 u_0 成反比变化，而 u_0 是假设值（2.2 节），这张表的数值有同样的不确定度。
+- **竖槽没有单独取上限。** 上面的摩擦一项按横槽求出，执行时竖槽也用 5.54 mm/s。用同样的三个数单独求竖槽，摩擦不起约束，上限为功率允许的 9.12 mm/s（[`feed_by_direction.py`](feed_by_direction.py)）。按已有的 8 份规划估算，竖槽改用自己的上限后，6 份含横槽的规划切割时间减少 13 %–18 %，2 份只有竖槽的减少 39 %（[`feed_by_direction.csv`](feed_by_direction.csv)；只算切割段，不含下刀、停顿与横移）。规划与执行中都没有实现。
 - **摩擦一项是静力学计算**：Gazebo 中的力控底盘不受轮地摩擦限制，带力运行时的驱动上限对应 μ = 0.6，因此这些运行没有检验“μ = 0.3 时能否撑住 5.5 mm/s”。
 
 ![进给上限与规划收益](fig_feed_limit.png)
@@ -864,6 +865,7 @@ python3 src/scr_planner/scripts/task_planning_report.py $D/benchmark/data $D/ben
     --time-model=cut_brick_v1
 # 6. Gazebo 数据的汇总表与图 9–11（约 10 s）
 python3 $D/gazebo_analysis.py
+python3 $D/feed_by_direction.py    # 竖槽单独取进给上限的估算（11.1 节），约 1 s
 # 7. 切割中的闭环（第 12 节；不需要 ROS，2 进程约 25 min，其中重放整面墙占绝大部分）
 python3 $D/incut.py            # --only timing | linear | replay | ensemble | figures 只运行一步
 python3 $D/../fine_alignment/absolute_stability.py      # 12.5 节的判据，约 15 s
@@ -882,7 +884,7 @@ Gazebo 运行在 4 核、4 GB 内存的机器上进行，实时因子约 0.85；
 | [`loop_timing.csv`](loop_timing.csv)、[`incut_process.csv`](incut_process.csv)、[`incut_linear.csv`](incut_linear.csv)、[`incut_linear_check.csv`](incut_linear_check.csv)、[`incut_fast_mode.csv`](incut_fast_mode.csv) | 回路延迟的辨识，切削过程阻尼，切割中的极点 / 裕度 / 柔度，线性模型与仿真模型数值线性化的对照，快模态频率 |
 | [`incut_cuts.csv`](incut_cuts.csv)、[`incut_replay.csv`](incut_replay.csv)、[`incut_ensemble.csv`](incut_ensemble.csv) | 整墙重放与 Gazebo 的逐刀指标、按配置与变体的汇总、平均响应的拟合 |
 | `incut_trace.csv`、`incut_responses.csv`、`incut_ensemble_trace.csv` | 图 13、14 所用的时间历程 |
-| [`feed_limit.csv`](feed_limit.csv)、[`planning_gain.csv`](planning_gain.csv)、[`benchmark/`](benchmark/) | 进给上限、三个时间模型下的规划收益、400 面墙的原始结果与统计 |
+| [`feed_limit.csv`](feed_limit.csv)、[`feed_by_direction.csv`](feed_by_direction.csv)、[`planning_gain.csv`](planning_gain.csv)、[`benchmark/`](benchmark/) | 进给上限、竖槽单独取上限的估算、三个时间模型下的规划收益、400 面墙的原始结果与统计 |
 
 除 `dry_default`、`dry_f5.5` 外的整墙运行另有 rosbag2 数据包（`~/scr_bags/cutting_force/<运行名>`，仓库之外，共约 2.4 GB）。
 
