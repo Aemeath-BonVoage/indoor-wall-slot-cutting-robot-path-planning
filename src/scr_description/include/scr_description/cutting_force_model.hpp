@@ -133,13 +133,14 @@ inline FeedState feedState(bool up_cut, double feed, bool feeding, double planne
 // 刀片是否碰到材料。切深不再增加之后，刀片中心沿槽到过的范围 [low, high] 内材料已经切掉；底盘被
 // 推动、使刀片退回这一范围时两侧都不受力，越过任一端才重新切削。下刀时槽底一直有材料，不作判断。
 // 每个仿真步调用一次 update：
-//   depth     指令切深（米），0 表示刀片不在槽内，记录清零；
-//   plunging  是否正在下刀；
-//   s         刀片中心沿刀片方向的位置（米，相对本刀开始接触时）。
+//   depth      指令切深（米），0 表示刀片不在槽内，记录清零；
+//   plunging   是否正在下刀；
+//   s          刀片中心沿刀片方向的位置（米，相对本刀开始接触时）；
+//   clearance  离范围的任一端不超过它（米）时仍视为接触，见 ContactClearance。
 class SlotContact
 {
 public:
-  bool update(double depth, bool plunging, double s)
+  bool update(double depth, bool plunging, double s, double clearance = 0.0)
   {
     if (depth <= 0.0) {
       deepest_ = 0.0;
@@ -149,7 +150,7 @@ public:
       deepest_ = depth;
       low_ = high_ = s;
     }
-    const bool inside = s > low_ && s < high_;
+    const bool inside = s > low_ + clearance && s < high_ - clearance;
     low_ = std::min(low_, s);
     high_ = std::max(high_, s);
     return plunging || !inside;
@@ -157,6 +158,19 @@ public:
 
 private:
   double deepest_{0.0}, low_{0.0}, high_{0.0};
+};
+
+// 接触判断的余量。Gazebo 中刀片的位置有几微米（沿墙）到二十微米（高度方向）的抖动，不留余量时接触
+// 在相邻的仿真步之间反复通断，平均切削力明显偏低。刀片每转切下约 35 µm 厚的一层，余量取同一量级。
+// 余量内仍按满力计算，沿墙取得太大时力会在没有切削的地方继续推动底盘，使它在余量的边缘来回跳动
+// （0.1 mm 时约 27 Hz）；底盘不能上下移动，高度方向没有这个问题，可以取大一些。
+struct ContactClearance
+{
+  double along{3e-5};   // m，沿墙
+  double up{1e-4};      // m，高度方向
+
+  // 刀片方向在墙面内为 (sin θ, cos θ)（θ = 0 竖直）时的余量
+  double at(double theta) const {return std::hypot(along * std::sin(theta), up * std::cos(theta));}
 };
 
 // 材料不均匀性：沿切削路程的二阶高斯–马尔可夫过程（两个相同的一阶环节串联，相关长度

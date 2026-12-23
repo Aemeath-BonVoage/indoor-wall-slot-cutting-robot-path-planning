@@ -3,10 +3,12 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <random>
 
 #include "scr_description/cutting_force_model.hpp"
 
 using scr_description::BladeParams;
+using scr_description::ContactClearance;
 using scr_description::Inhomogeneity;
 using scr_description::SlotContact;
 using scr_description::ToolForces;
@@ -137,7 +139,7 @@ TEST(CuttingForceModel, NoMaterialInsideTheCutSlot)
   // 被推回已经切出的一段：没有材料；回到前端之后继续切削
   EXPECT_FALSE(slot.update(0.035, false, 0.009));
   EXPECT_FALSE(slot.update(0.035, false, 0.002));
-  EXPECT_FALSE(slot.update(0.035, false, 0.0099));
+  EXPECT_FALSE(slot.update(0.035, false, 0.0095));
   EXPECT_TRUE(slot.update(0.035, false, 0.010));
   EXPECT_TRUE(slot.update(0.035, false, 0.011));
   // 退到下刀处以后：切进另一侧的材料
@@ -147,6 +149,36 @@ TEST(CuttingForceModel, NoMaterialInsideTheCutSlot)
   EXPECT_FALSE(slot.update(0.0, false, 0.005));
   EXPECT_TRUE(slot.update(0.005, true, 0.005));
   EXPECT_TRUE(slot.update(0.005, false, 0.004));
+}
+
+TEST(CuttingForceModel, SmallJitterDoesNotBreakTheContact)
+{
+  // 5.5 mm/s 的进给叠加位置抖动，步长 1 ms；返回 10 s 内没有碰到材料的步数
+  const auto idle_steps = [](double sigma, double clearance) {
+      SlotContact slot;
+      std::mt19937 rng(3);
+      std::normal_distribution<double> jitter(0.0, sigma);
+      slot.update(0.035, true, 0.0, clearance);
+      int idle = 0;
+      for (int k = 1; k <= 10000; ++k) {
+        idle += slot.update(0.035, false, 5.5e-6 * k + jitter(rng), clearance) ? 0 : 1;
+      }
+      return idle;
+    };
+  const ContactClearance clearance;
+  const double along = clearance.at(M_PI_2), up = clearance.at(0.0);
+  EXPECT_NEAR(along, clearance.along, 1e-12);
+  EXPECT_NEAR(up, clearance.up, 1e-12);
+  // Gazebo 中的抖动：沿墙标准差约 4 µm，高度方向约 9–18 µm
+  EXPECT_LT(idle_steps(4e-6, along), 10);
+  EXPECT_LT(idle_steps(18e-6, up), 10);
+  EXPECT_GT(idle_steps(4e-6, 0.0), 1000);    // 没有余量：约六分之一的步被误判为没有材料
+  // 真正退回槽内时仍然没有力
+  SlotContact slot;
+  slot.update(0.035, true, 0.0, along);
+  slot.update(0.035, false, 0.010, along);
+  EXPECT_TRUE(slot.update(0.035, false, 0.00998, along));
+  EXPECT_FALSE(slot.update(0.035, false, 0.00995, along));
 }
 
 TEST(CuttingForceModel, InhomogeneityIsStationary)

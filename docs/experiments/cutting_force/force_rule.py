@@ -4,18 +4,26 @@
 
   python3 force_rule.py [--jobs 3]      # → force_rule.csv、force_rule_cuts.csv
                                         #（3 进程约 80 min；已有的行不重算）
+  python3 force_rule.py --clearance     # 接触判断的余量 → contact_clearance.csv（3 进程约 6 min）
 
 原来的规则让切削力整体随进给方向变号，而且只看刀片的速度，不看它碰没碰到材料。rule 列：
 - rotation：刀片的转向在一刀之内不变，进给反向时只有径向力的进给分量换到另一侧，切向力与它的力偶
   方向不变（plant_sim.CoupledCut 的 fixed_rotation）；
-- contact：再加上接触的判断（plant_sim.SlotCut），刀片退回已切出的槽内时不受力，切深随底盘离墙的
-  距离变化。切割力插件用的是这一规则。
+- contact：再加上接触的判断（plant_sim.SlotCut），刀片退回已切出的槽内时不受力，切深与下刀速度随
+  底盘离墙的距离变化。切割力插件用的是这一规则。
 其余条件与 friction_limit.py、hold_baselines.py 相同：联合规划，烧结砖，每次 16 刀横槽。原规则的结果
 （before_ 各列，种子 1、2）取自它们存档的 friction_replay.csv、hold_baselines.csv、hold_gains.csv 与
 plunge_oscillation.csv；速度低通 velocity_tau 的两组（tau）没有存档，在这里计算。
+
+--clearance 说明接触判断的余量怎样取：先由已有带力运行的刀尖轨迹（20 Hz）估计 Gazebo 中刀片位置的
+抖动，再在离线重放（mu0.3，种子 1）的接触判断中加上同样大小的抖动，比较不同余量下的受力。余量为零时
+抖动使受力断续，平均值偏低；余量太大时，受力在没有切削的地方继续推动底盘，底盘来回跳动。
 """
 import argparse
 import csv
+import glob
+import gzip
+import math
 from multiprocessing import Pool
 import os
 import sys
@@ -146,7 +154,10 @@ def archived(job):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.strip().split('\n')[0])
     ap.add_argument('--jobs', type=int, default=3)
+    ap.add_argument('--clearance', action='store_true', help='只检查接触判断的余量')
     args = ap.parse_args()
+    if args.clearance:
+        return clearance_check(args.jobs)
     names = ('force_rule.csv', 'force_rule_cuts.csv')
     old = [read(n) if os.path.exists(os.path.join(HERE, n)) else [] for n in names]
     done = {tuple(r[k] for k in KEYS): (r, []) for r in old[0]}
@@ -159,6 +170,78 @@ def main():
     out = [done[key(j)] for j in JOBS]
     write(names[0], [r for r, _ in out], FIELDS)
     write(names[1], [c for _, cuts in out for c in cuts], (*KEYS, *fl.CUTS[3:]))
+
+
+def jitter(run):
+    """刀片位置的抖动（µm，逐刀）：取与进给垂直的方向，用二阶差分去掉缓慢的运动，折算成白噪声的标准差."""
+    with gzip.open(os.path.join(run, 'tool_trace.csv.gz'), 'rt', newline='') as f:
+        rows = list(csv.DictReader(f))
+    cut = np.array([r['phase'] == 'cut' for r in rows], dtype=int)
+    u, v = (np.array([float(r[k]) for r in rows]) for k in ('u', 'v'))
+    out = {'along': [], 'height': []}
+    for a, b in np.where(np.diff(np.r_[0, cut, 0]))[0].reshape(-1, 2):
+        a, b = a + 40, b - 41                             # 去掉两端各 2 s 的起停
+        if b - a < 40:
+            continue
+        horizontal = abs(u[b] - u[a]) > abs(v[b] - v[a])
+        d = np.diff((v if horizontal else u)[a:b], 2)
+        sigma = 1.4826 * np.median(np.abs(d - np.median(d))) / math.sqrt(6.0)
+        out['height' if horizontal else 'along'].append(1e6 * sigma)
+    return out
+
+
+class JitterCut(ps.SlotCut):
+    """接触判断所用的刀片位置叠加白噪声抖动：沿墙 sigma（米），高度方向 HEIGHT·sigma."""
+
+    HEIGHT = 2.3
+
+    def __init__(self, noise, sigma, seed, **kw):
+        super().__init__(noise, **kw)
+        self.sigma, self.rng = sigma, np.random.default_rng(seed)
+
+    def engagement(self, depth, centre, theta, plant, p, dt):
+        dy, dz = self.rng.normal(0.0, self.sigma, 2)
+        return super().engagement(depth, centre, theta, plant,
+                                  (p[0], p[1] + dy, p[2] + self.HEIGHT * dz), dt)
+
+
+def clearance_run(job):
+    """沿墙余量 along（mm）、抖动 sigma（µm）下重放一面墙 → 一行：匀速进给段的受力与逐刀峰值."""
+    along, sigma = job
+    jobs, hold, ff, plant = fl.setup('mu0.3', 1, True)
+    cut = JitterCut(ps.PluginInhomogeneity(1), 1e-6 * sigma, 1,
+                    clearance=(1e-3 * along, ps.SlotCut.CLEARANCE_UP))
+    rows, force, idle = [], [], []
+    for rec in ps.simulate_wall(jobs, hold, cut, plant, ff):
+        spans = ic.cut_spans(rec)
+        rows += ic.cut_rows(rec['t'], rec['along'], rec['into'], spans)
+        for _, t0, t1, _ in spans:
+            f = np.hypot(rec['fx'], rec['fy'])[(rec['t'] > t0 + 4.0) & (rec['t'] < t1 - 2.0)]
+            if len(f):
+                force.append(f.mean())
+                idle.append(100.0 * np.mean(f == 0.0))
+    s = fl.summary(rows)
+    row = dict(clearance_mm=along, jitter_um=sigma, force_mean_n=round(float(np.mean(force)), 2),
+               idle_mean_pct=round(float(np.mean(idle)), 1), idle_max_pct=round(max(idle), 1),
+               peak_mean_mm=s['peak_mean_mm'], peak_max_mm=s['peak_max_mm'], rms_mm=s['rms_mm'])
+    print(row, flush=True)
+    return row
+
+
+def clearance_check(jobs):
+    runs = sorted(glob.glob(os.path.join(HERE, 'runs', '*_f5.5_joint_s1'))
+                  + glob.glob(os.path.join(HERE, 'runs', 'mu*_joint_s[12]')))
+    pooled = {'along': [], 'height': []}
+    for run in runs:
+        for k, x in jitter(run).items():
+            pooled[k] += x
+    for k, x in pooled.items():
+        print(f'{k}: {len(x)} cuts in {len(runs)} runs, median {np.median(x):.1f} um, '
+              f'5-95 % {np.percentile(x, 5):.1f}-{np.percentile(x, 95):.1f}, max {max(x):.1f}')
+    with Pool(jobs) as pool:
+        rows = pool.map(clearance_run, [(c, j) for c in (0.0, 0.02, 0.03, 0.05, 0.1)
+                                        for j in (0.0, 4.0, 7.0)], chunksize=1)
+    write('contact_clearance.csv', rows, list(rows[0]))
 
 
 def write(name, rows, fields):

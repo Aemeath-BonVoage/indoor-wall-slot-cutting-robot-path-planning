@@ -564,7 +564,7 @@ class CoupledCut:
                 self.gain = self.noise.advance(feed * dt)
         else:
             feed = 0.0
-        depth, contact = self.engagement(depth, (cx, cy), theta, plant, p)
+        depth, plunge, contact = self.engagement(depth, (cx, cy), theta, plant, p, dt)
         if not contact:
             return 0.0, 0.0, 0.0
         blade = self.blade
@@ -573,14 +573,14 @@ class CoupledCut:
                 self.sign = direction
             elif self.sign != direction:
                 blade = self.backward
-        f = cf.tool_forces(blade, depth, feed, max(self.depth_rate, 0.0), self.gain)
+        f = cf.tool_forces(blade, depth, feed, max(plunge, 0.0), self.gain)
         k = min(1.0, MAX_FORCE / max(math.hypot(f.feed, f.wall), 1e-9))
         fx, fy = -k * f.wall, k * f.feed * self.sign * bs
         return fx, fy, cx * fy - cy * fx - k * f.couple * self.sign * bs
 
-    def engagement(self, depth, centre, theta, plant, p):
-        """计算受力所用的切深与刀片是否碰到材料；这里取时间表的切深，总有材料."""
-        return depth, True
+    def engagement(self, depth, centre, theta, plant, p, dt):
+        """计算受力所用的切深、下刀速度与刀片是否碰到材料；这里取时间表的切深，总有材料."""
+        return depth, self.depth_rate, True
 
 
 class SlotCut(CoupledCut):
@@ -588,37 +588,50 @@ class SlotCut(CoupledCut):
     切削力只在刀片碰到材料时才有（第 12.7 节），规则与 scr_cutting_force.cpp 的 slot_contact 相同.
 
     - 切深为时间表的切深加上底盘偏移使刀尖朝墙多走（或少走）的距离，偏移从这一刀开始接触时算起
-      （仿真中刀具不伸进墙体，切深本来就是虚拟量，不能取刀尖的实际位置）；
+      （仿真中刀具不伸进墙体，切深本来就是虚拟量，不能取刀尖的实际位置）；下刀速度取这一实际切深的
+      变化率（低通），只计增加的方向；
     - 切深不再增加之后，记住刀片中心沿槽到过的范围；刀片退回这个范围之内时两侧的材料已经切掉，
-      不受力。下刀时槽底一直有材料，不作判断。
+      不受力。下刀时槽底一直有材料，不作判断；
+    - 离范围的任一端不超过 clearance 时仍视为接触：沿墙 CLEARANCE_ALONG，高度方向 CLEARANCE_UP。
+      Gazebo 中刀片的位置有 3–20 µm 的抖动，没有这一余量时接触在相邻的仿真步之间通断，平均切削力
+      偏低。余量内仍按满力计算，沿墙取得太大时底盘会在余量的边缘来回跳动（force_rule.py --clearance）；
+      底盘不能上下移动，高度方向没有这个问题。
     """
 
     PLUNGING = 1e-4                     # m/s，低通后的下刀速度超过它时视为正在下刀
+    CLEARANCE_ALONG = 3e-5              # m，与 scr_cutting_force.cpp 的 contact_clearance 相同
+    CLEARANCE_UP = 1e-4                 # m，与 contact_clearance_up 相同
 
-    def __init__(self, noise=None, **kw):
+    def __init__(self, noise=None, clearance=(CLEARANCE_ALONG, CLEARANCE_UP), **kw):
         super().__init__(noise, fixed_rotation=True, **kw)
+        self.clearance = clearance
         self.ref = None                 # 这一刀开始接触时的底盘位姿
         self.deepest = self.lo = self.hi = 0.0
+        self.actual = self.actual_rate = 0.0
         self.steps, self.idle = 0, 0    # 切割中的步数，其中没有碰到材料的步数
 
     def step(self, tool, depth, theta, plant, dt, direction=0.0):
         if depth <= 0.0:
-            self.ref, self.deepest = None, 0.0
+            self.ref, self.deepest, self.actual, self.actual_rate = None, 0.0, 0.0, 0.0
         return super().step(tool, depth, theta, plant, dt, direction)
 
-    def engagement(self, depth, centre, theta, plant, p):
+    def engagement(self, depth, centre, theta, plant, p, dt):
         if self.ref is None:
             self.ref = tuple(plant.pose)
-        s = p[1] * math.sin(theta) + p[2] * math.cos(theta)
+        bs, bc = math.sin(theta), math.cos(theta)
+        s = p[1] * bs + p[2] * bc
         if depth > self.deepest:
             self.deepest, self.lo, self.hi = depth, s, s
-        inside = self.lo < s < self.hi
+        gap = math.hypot(self.clearance[0] * bs, self.clearance[1] * bc)
+        inside = self.lo + gap < s < self.hi - gap
         self.lo, self.hi = min(self.lo, s), max(self.hi, s)
         tip = (centre[0] + self.blade.radius, centre[1])
         depth += towards_wall(plant.pose, tip) - towards_wall(self.ref, tip)
+        self.actual_rate += dt / (self.tau + dt) * ((depth - self.actual) / dt - self.actual_rate)
+        self.actual = depth
         contact = depth > 0.0 and (self.depth_rate > self.PLUNGING or not inside)
         self.steps, self.idle = self.steps + 1, self.idle + (not contact)
-        return depth, contact
+        return depth, self.actual_rate, contact
 
 
 def towards_wall(pose, point):

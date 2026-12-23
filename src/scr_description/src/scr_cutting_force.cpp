@@ -30,10 +30,12 @@
 //   接触            <slot_contact>true</slot_contact>（默认，只用于 topic 方式）：仿真中刀具不
 //                   伸进墙体，话题给出的是计划切深；实际切深按底盘自这一刀开始接触以来的位移
 //                   （刀尖处朝墙的分量）修正，刀片退回已经切出的槽内时不受力（SlotContact）。
+//                   离已切出范围的边缘不超过 <contact_clearance>（沿墙，默认 0.03 mm）、
+//                   <contact_clearance_up>（高度方向，默认 0.1 mm）时仍视为接触。
 //                   关闭时按计划切深一直施力：底盘一旦被推动，力不会随刀片脱离材料而消失；
-//   下刀速度        切深由话题给出时取切深的变化率（差分 + 低通，只取增加的方向）：空切时
-//                   刀具的实际行程短于槽深，下刀速度不能由刀具速度得到；切深由间隙推算时
-//                   取刀具相对底盘朝墙面方向（+x）的速度。
+//   下刀速度        切深由话题给出时取（实际）切深的变化率（差分 + 低通，只取增加的方向）：
+//                   空切时刀具的实际行程短于槽深，下刀速度不能由刀具速度得到；切深由间隙
+//                   推算时取刀具相对底盘朝墙面方向（+x）的速度。
 // 另有话题 cutting_force/test_wrench（geometry_msgs/Wrench，base_link 系，作用在底盘
 // 原点）：直接给定外力，用于阶跃 / 斜坡扰动试验，与模型给出的力叠加。
 //
@@ -117,6 +119,10 @@ public:
     blade_.up_cut = sdf->Get<bool>("up_cut", true).first;
     fixed_rotation_ = sdf->Get<bool>("fixed_rotation", true).first;
     slot_contact_ = sdf->Get<bool>("slot_contact", true).first;
+    clearance_.along =
+      std::max(0.0, sdf->Get<double>("contact_clearance", clearance_.along).first);
+    clearance_.up =
+      std::max(0.0, sdf->Get<double>("contact_clearance_up", clearance_.up).first);
     noise_ = std::make_unique<Inhomogeneity>(
       sdf->Get<double>("inhomogeneity_cov", 0.25).first,
       sdf->Get<double>("inhomogeneity_length", 0.015).first,
@@ -199,7 +205,6 @@ private:
     const Vector3d vel_ = base_pose.Rot().RotateVectorReverse(vel_world_);
     depth_rate_ += a * ((depth - prev_depth_) / dt - depth_rate_);
     prev_depth_ = depth;
-    const double plunge = std::max(gap_mode_ ? vel_.X() : depth_rate_, 0.0);
     const double theta = blade_joint_->Position(0);
     const Vec3 blade_dir{0.0, std::sin(theta), std::cos(theta)};
     const double feed_signed = vel_.Y() * blade_dir[1] + vel_.Z() * blade_dir[2];
@@ -208,22 +213,28 @@ private:
     prev_p_ = centre_world;
 
     double cut_depth = depth;       // 实际切深
+    double plunge = gap_mode_ ? vel_.X() : depth_rate_;
     bool touching = depth > 0.0;
     if (slot_contact_ && !gap_mode_) {
       const bool in_slot = depth > 0.0;
       if (in_slot && !in_slot_) {
         contact_pose_ = base_pose;
         contact_centre_ = centre_world;
+        prev_cut_depth_ = cut_rate_ = 0.0;
       }
       in_slot_ = in_slot;
       const auto & rot0 = contact_pose_.Rot();
       const Vector3d along = rot0.RotateVector(Vector3d(0.0, blade_dir[1], blade_dir[2]));
       touching = slot_.update(
-        depth, depth_rate_ > kPlunging, (centre_world - contact_centre_).Dot(along));
+        depth, depth_rate_ > kPlunging, (centre_world - contact_centre_).Dot(along),
+        clearance_.at(theta));
       if (in_slot) {
         const Vector3d moved = base_pose.Pos() - contact_pose_.Pos() +
           base_pose.Rot().RotateVector(tip) - rot0.RotateVector(tip);
         cut_depth += moved.Dot(rot0.RotateVector(Vector3d::UnitX));
+        cut_rate_ += a * ((cut_depth - prev_cut_depth_) / dt - cut_rate_);
+        prev_cut_depth_ = cut_depth;
+        plunge = cut_rate_;
         touching = touching && cut_depth > 0.0;
       }
     }
@@ -239,7 +250,9 @@ private:
       BladeParams blade = blade_;
       blade.up_cut = state.up_cut;
       const ToolForces t = touching ?
-        toolForces(blade, cut_depth, feeding ? feed : 0.0, plunge, scale_ * gain) : ToolForces{};
+        toolForces(
+        blade, cut_depth, feeding ? feed : 0.0, std::max(plunge, 0.0), scale_ * gain) :
+        ToolForces{};
       const Vec3 f{0.0, feed_sign_ * blade_dir[1], feed_sign_ * blade_dir[2]};
       const ToolWrench w = toolWrench(t, f, Vec3{-1.0, 0.0, 0.0});
       force.Set(w.force[0], w.force[1], w.force[2]);
@@ -316,7 +329,9 @@ private:
 
   static constexpr double kPlunging{1e-4};      // 低通后的下刀速度超过它（m/s）时视为正在下刀
   SlotContact slot_;
+  ContactClearance clearance_;
   bool in_slot_{false};
+  double prev_cut_depth_{0.0}, cut_rate_{0.0};  // 实际切深及其变化率（低通）
   ignition::math::Pose3d contact_pose_;         // 这一刀开始接触时的底盘位姿
   Vector3d contact_centre_;                     // 与刀片中心
 };
