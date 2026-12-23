@@ -4,7 +4,7 @@
 
   python3 make_slot_demo.py <run_dir> <camera_dir> --task <task.yaml> --plan <plan.yaml>
       --gif slot_demo.gif [--mp4 slot_demo.mp4] [--stills <目录>] [--fps 10]
-      [--speed-nav 10 --speed-align 4 --speed-cut 10]
+      [--speed-nav 20 --speed-align 4 --speed-cut 10]
 
 run_dir 为 execute_slot_plan.py 的结果目录（tool_trace.csv[.gz]、summary.yaml）；camera_dir 下
 每个视角一个子目录（scr_viz demo_record 的输出：frame_*.jpg + frames.csv，时间戳为仿真时间）。
@@ -14,7 +14,9 @@ run_dir 为 execute_slot_plan.py 的结果目录（tool_trace.csv[.gz]、summary
 每站机械臂可达窗口（彩色竖带，当前站加框）、规划槽线（白）、线盒与定位标记，以及 Gazebo
 真值刀尖轨迹（橙红 = 切割段，刀尖停在墙前 10 mm 的空切；青 = 移动 / 退刀）。立面图与
 RViz 中 scr_viz plan_viz 的 Marker 使用同一份墙面几何（scr_viz.wall_model），刀尖轨迹为
-记录器从 /gazebo/link_states 算得的真值。
+记录器从 /gazebo/link_states 算得的真值。立面图的横向比例约为高度比例的 1.35 倍。
+
+仿真场景的光照较暗，相机画面用伽马 GAMMA 提亮，几何内容不变。
 
 各阶段按不同倍速抽帧（仿真时间）。GIF 用 ffmpeg 两遍调色板压缩；MP4 用 libx264。
 
@@ -47,6 +49,7 @@ W = 800                 # 画面宽度（px）
 CAPTION_H = 44
 CAM_H = 390             # 相机画面高度（800 × 450 的原图裁去上下各 30 px）
 WALL_H = 270
+GAMMA = 0.62            # 相机画面的提亮（1 = 原图）
 FONT = '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf'
 FONT_BOLD = '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf'
 # 定位标记（room.world，ID 0–5）在规划墙面坐标中的 u 与中心高度；地图中的 ID 0 / 2 / 4
@@ -91,7 +94,7 @@ def predicted_time(plan, time_model):
     return slot_plan.predict_time(p.stations, p.start_u, tm)['t_total']
 
 
-def schedule(ev, fps, speed_nav, speed_align, speed_cut, hold_start=1.0, hold_end=2.5):
+def schedule(ev, fps, speed_nav, speed_align, speed_cut, hold_start=0.0, hold_end=2.5):
     """输出帧序号 → (仿真时间, 倍速)."""
     out = [(ev['nav'], speed_nav)] * int(hold_start * fps)
     for a, b, s in ((ev['nav'], ev['align'], speed_nav), (ev['align'], ev['stations'],
@@ -120,7 +123,8 @@ class CameraFrames:
         if img.width != W:
             img = img.resize((W, round(img.height * W / img.width)), Image.LANCZOS)
         top = (img.height - CAM_H) // 2
-        return img.crop((0, top, W, top + CAM_H))
+        lut = [round(255 * (v / 255) ** GAMMA) for v in range(256)]
+        return img.crop((0, top, W, top + CAM_H)).point(lut * 3)
 
 
 class WallPanel:
@@ -184,8 +188,7 @@ class WallPanel:
         for sp in ax.spines.values():
             sp.set_color('#888')
         ax.tick_params(colors='#ccc', labelsize=7, length=2)
-        ax.set_xlabel('u along wall (m)   [u axis drawn about 1.35x the height scale]',
-                      color='#ccc', fontsize=7, labelpad=1)
+        ax.set_xlabel('position along the wall (m)', color='#ccc', fontsize=7, labelpad=1)
         ax.set_ylabel('height (m)', color='#ccc', fontsize=7, labelpad=1)
         ax.text(0.005, 0.98, 'Wall elevation: plan + ground-truth tool tip',
                 transform=ax.transAxes, color='white', fontsize=8, va='top', fontweight='bold')
@@ -286,9 +289,9 @@ def phase_text(t, ev, station, n_st):
     if t >= ev['end'] - 1e-6:
         return ('Done', '')
     k = max(station, 0) + 1
-    return (f'3  Station {k}/{n_st}: strafe, hold, cut',
-            'strafe along wall with tag-map EKF, station hold, residual compensation, '
-            'single-axis cuts (dry run: tip 10 mm off the wall)')
+    return (f'3  Station {k}/{n_st}: move sideways, hold, cut',
+            'sideways motion on tags + LiDAR, base held in place, arm corrects the remaining '
+            'offset (dry run: tip 10 mm off the wall)')
 
 
 def main():
@@ -301,7 +304,7 @@ def main():
     ap.add_argument('--mp4')
     ap.add_argument('--stills')
     ap.add_argument('--fps', type=float, default=10.0)
-    ap.add_argument('--speed-nav', type=float, default=10.0)
+    ap.add_argument('--speed-nav', type=float, default=20.0)
     ap.add_argument('--speed-align', type=float, default=4.0)
     ap.add_argument('--speed-cut', type=float, default=10.0)
     ap.add_argument('--overview', default='overview')

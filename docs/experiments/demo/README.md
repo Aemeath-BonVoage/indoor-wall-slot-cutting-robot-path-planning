@@ -2,7 +2,7 @@
 
 ![完整多站开槽演示](slot_demo.gif)
 
-*room3 南墙两条槽的联合规划（11 个停靠站、80 个机械臂点）在 Gazebo 中端到端执行（机械臂每站一条连续轨迹），仿真时间 201 s，按阶段加速（导航与切割 ×10，精对位 ×4）。上：Gazebo 演示相机；下：导航阶段为占据栅格地图与真值底盘轨迹，之后为墙面立面图（规划槽线、每站机械臂窗口与真值刀尖轨迹）。MP4 版本：[`slot_demo.mp4`](slot_demo.mp4)。*
+*room3 南墙两条槽的联合规划（11 个停靠站、80 个机械臂点）在 Gazebo 中端到端执行（机械臂每站一条连续轨迹），仿真时间 201 s，按阶段加速（导航 ×20，精对位 ×4，切割 ×10）。上：Gazebo 演示相机（仿真场景较暗，画面已用伽马 0.62 提亮）；下：导航阶段为占据栅格地图与真值底盘轨迹，之后为墙面立面图（规划槽线、每站机械臂窗口与真值刀尖轨迹）。MP4 版本：[`slot_demo.mp4`](slot_demo.mp4)。*
 
 ## 问题
 
@@ -50,11 +50,11 @@
 
 | 素材 | 内容 | 大小 |
 |---|---|---|
-| [`slot_demo.gif`](slot_demo.gif) | 800 × 704，10 帧/s，25.3 s，253 帧 | 2.3 MB |
-| [`slot_demo.mp4`](slot_demo.mp4) | 同上，H.264 | 0.3 MB |
-| [`demo_nav.png`](demo_nav.png) | 导航阶段 | 42 KB |
-| [`demo_align.png`](demo_align.png) | 参考标记处精对位 | 89 KB |
-| [`demo_cut.png`](demo_cut.png) | 第 9 站切割 | 97 KB |
+| [`slot_demo.gif`](slot_demo.gif) | 800 × 704，10 帧/s，23.1 s，231 帧 | 2.3 MB |
+| [`slot_demo.mp4`](slot_demo.mp4) | 同上，H.264 | 0.4 MB |
+| [`demo_nav.png`](demo_nav.png) | 导航阶段 | 44 KB |
+| [`demo_align.png`](demo_align.png) | 参考标记处精对位 | 92 KB |
+| [`demo_cut.png`](demo_cut.png) | 第 9 站切割 | 100 KB |
 | [`rviz_replay_trace.png`](rviz_replay_trace.png) | 回放数据包时 RViz 中的刀尖轨迹（执行结束时；早期逐点执行的演示运行，没有重录） | 59 KB |
 
 ![切割阶段](demo_cut.png)
