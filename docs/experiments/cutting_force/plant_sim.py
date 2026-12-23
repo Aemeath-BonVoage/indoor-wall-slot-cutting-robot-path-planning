@@ -26,6 +26,7 @@ import os
 import random
 import sys
 from collections import namedtuple
+from dataclasses import replace
 
 import numpy as np
 
@@ -219,7 +220,9 @@ def gazebo_plant(**kw):
 
 
 class ContactPlant:
-    """轮地接触底盘（与 plant = wheels 的接触力模型相同）：里程计只反映轮子的转动."""
+    """轮地接触底盘（与 plant = wheels 的接触力模型相同）：里程计只反映轮子的转动；不计机械臂的弹性."""
+
+    arm_pos = 0.0
 
     POS = ((PF.half_length, PF.half_width), (PF.half_length, -PF.half_width),
            (-PF.half_length, PF.half_width), (-PF.half_length, -PF.half_width))
@@ -513,20 +516,27 @@ class CoupledCut:
     偏差）经时间常数 tau 的一阶低通，取沿刀片方向的分量作进给；切深的变化率经同样的低通作
     下刀速度；力用 cf.tool_forces。coupled = False 时进给只取轨迹给出的速度（力不随底盘的
     运动变化），用于拆分耦合项的作用；arm_motion = False 时不计 joint2 的弹性偏差。
+
+    fixed_rotation = True 时刀片的转向在一刀之内不变（第 12.6 节）：实际进给与这一刀的方向相反时
+    逆铣变为顺铣，切向力与力偶的方向因此不随底盘的摆动而反向。
     """
 
-    def __init__(self, noise=None, blade=None, tau=VELOCITY_TAU, coupled=True, arm_motion=True):
+    def __init__(self, noise=None, blade=None, tau=VELOCITY_TAU, coupled=True, arm_motion=True,
+                 fixed_rotation=False):
         self.noise, self.blade, self.tau = noise, blade or cf.BladeParams(), tau
+        self.backward = replace(self.blade, up_cut=not self.blade.up_cut)
         self.coupled, self.arm_motion = coupled, arm_motion
+        self.fixed_rotation = fixed_rotation
         self.vel = [0.0, 0.0, 0.0]          # 低通后的刀片中心速度（世界系）
         self.depth_rate, self.prev_depth, self.prev = 0.0, 0.0, None
         self.gain, self.sign, self.feed = 1.0, 1.0, 0.0
 
-    def step(self, tool, depth, theta, plant, dt):
+    def step(self, tool, depth, theta, plant, dt, direction=0.0):
         """
         推进 dt，返回对 base_link 原点的 (F_x, F_y, M_z)（机体系）.
 
-        tool：刀具连杆原点 (x, y, z)（base_link 系，按轨迹）；theta：刀片角（90° = 横槽）。
+        tool：刀具连杆原点 (x, y, z)（base_link 系，按轨迹）；theta：刀片角（90° = 横槽）；
+        direction：这一刀的进给方向（沿刀片方向为 ±1），只在 fixed_rotation 时使用。
         """
         cx = tool[0] + TIP_OFFSET - self.blade.radius
         cy = tool[1] + (plant.arm_pos if self.arm_motion else 0.0)
@@ -554,21 +564,87 @@ class CoupledCut:
                 self.gain = self.noise.advance(feed * dt)
         else:
             feed = 0.0
-        f = cf.tool_forces(self.blade, depth, feed, max(self.depth_rate, 0.0), self.gain)
+        depth, contact = self.engagement(depth, (cx, cy), theta, plant, p)
+        if not contact:
+            return 0.0, 0.0, 0.0
+        blade = self.blade
+        if self.fixed_rotation and direction:
+            if feed == 0.0:
+                self.sign = direction
+            elif self.sign != direction:
+                blade = self.backward
+        f = cf.tool_forces(blade, depth, feed, max(self.depth_rate, 0.0), self.gain)
         k = min(1.0, MAX_FORCE / max(math.hypot(f.feed, f.wall), 1e-9))
         fx, fy = -k * f.wall, k * f.feed * self.sign * bs
         return fx, fy, cx * fy - cy * fx - k * f.couple * self.sign * bs
 
+    def engagement(self, depth, centre, theta, plant, p):
+        """计算受力所用的切深与刀片是否碰到材料；这里取时间表的切深，总有材料."""
+        return depth, True
 
-StationJob = namedtuple('StationJob', 'index traj schedule joints depth')
+
+class SlotCut(CoupledCut):
+    """
+    切削力只在刀片碰到材料时才有（第 12.7 节），规则与 scr_cutting_force.cpp 的 slot_contact 相同.
+
+    - 切深为时间表的切深加上底盘偏移使刀尖朝墙多走（或少走）的距离，偏移从这一刀开始接触时算起
+      （仿真中刀具不伸进墙体，切深本来就是虚拟量，不能取刀尖的实际位置）；
+    - 切深不再增加之后，记住刀片中心沿槽到过的范围；刀片退回这个范围之内时两侧的材料已经切掉，
+      不受力。下刀时槽底一直有材料，不作判断。
+    """
+
+    PLUNGING = 1e-4                     # m/s，低通后的下刀速度超过它时视为正在下刀
+
+    def __init__(self, noise=None, **kw):
+        super().__init__(noise, fixed_rotation=True, **kw)
+        self.ref = None                 # 这一刀开始接触时的底盘位姿
+        self.deepest = self.lo = self.hi = 0.0
+        self.steps, self.idle = 0, 0    # 切割中的步数，其中没有碰到材料的步数
+
+    def step(self, tool, depth, theta, plant, dt, direction=0.0):
+        if depth <= 0.0:
+            self.ref, self.deepest = None, 0.0
+        return super().step(tool, depth, theta, plant, dt, direction)
+
+    def engagement(self, depth, centre, theta, plant, p):
+        if self.ref is None:
+            self.ref = tuple(plant.pose)
+        s = p[1] * math.sin(theta) + p[2] * math.cos(theta)
+        if depth > self.deepest:
+            self.deepest, self.lo, self.hi = depth, s, s
+        inside = self.lo < s < self.hi
+        self.lo, self.hi = min(self.lo, s), max(self.hi, s)
+        tip = (centre[0] + self.blade.radius, centre[1])
+        depth += towards_wall(plant.pose, tip) - towards_wall(self.ref, tip)
+        contact = depth > 0.0 and (self.depth_rate > self.PLUNGING or not inside)
+        self.steps, self.idle = self.steps + 1, self.idle + (not contact)
+        return depth, contact
 
 
-def station_jobs(plan, feed, plunge=0.0025, ramp=2.0, cut_dwell=1.0, split=True, dt=1e-3):
+def towards_wall(pose, point):
+    """底盘位姿为 pose 时，机体系中一点朝墙方向（世界系 x）的位置（米）."""
+    return pose[0] + math.cos(pose[2]) * point[0] - math.sin(pose[2]) * point[1]
+
+
+StationJob = namedtuple('StationJob', 'index traj schedule joints depth direction')
+
+
+class FeedSignSchedule(cs.CutSchedule):
+    """原来的规则：下刀与停顿期间的方向符号取固定的默认值，不看这一刀的方向（用于复现早期的结果）."""
+
+    def __init__(self, traj):
+        super().__init__(traj)
+        self._directions = [1] * len(self._directions)
+
+
+def station_jobs(plan, feed, plunge=0.0025, ramp=2.0, cut_dwell=1.0, split=True, dt=1e-3,
+                 fixed_rotation=False):
     """
     规划文件 → 每个停靠站的 StationJob（轨迹、切削状态时间表，以及按 dt 采样的关节与切深）.
 
     与技能服务器 run_points_continuous 的步骤相同：站内点、接触点拆分、下刀速度折算、轨迹
-    时间参数化。不含到站残差补偿（毫米级的点位平移，不影响时间与切深）。
+    时间参数化。不含到站残差补偿（毫米级的点位平移，不影响时间与切深）。fixed_rotation = True 时
+    名义力旋量在下刀期间也按这一刀的方向计算（与 CoupledCut 的同名选项配合）。
     """
     limits = dict(feed=feed, feed_ramp_time=ramp, cut_dwell=cut_dwell)
     jobs = []
@@ -580,9 +656,14 @@ def station_jobs(plan, feed, plunge=0.0025, ramp=2.0, cut_dwell=1.0, split=True,
         way = [(z - cs.ARM_Z0, cs.ARM_Y0 - y, cs.ARM_X0 - x, r) for x, y, z, r in pts]
         traj = at.plan_trajectory((-0.15, 0.0, 0.02, 0.0), way, is_cut,
                                   at.MotionLimits(plunge=plunge * ratio, **limits))
-        sch = cs.CutSchedule(traj)
+        sch = (cs.CutSchedule if fixed_rotation else FeedSignSchedule)(traj)
         joints = _sample(traj, dt)
-        jobs.append(StationJob(st['index'], traj, sch, joints, _depths(traj, sch, joints, dt)))
+        edges = sorted({0.0, *(s.t0 for s in traj.segments)})
+        planned = cs.CutSchedule(traj)
+        sign = np.array([planned.direction(t + 1e-9) for t in edges], dtype=float)
+        direction = sign[np.searchsorted(edges, np.arange(len(joints)) * dt, 'right') - 1]
+        jobs.append(StationJob(st['index'], traj, sch, joints, _depths(traj, sch, joints, dt),
+                               direction))
     return jobs
 
 
@@ -619,11 +700,13 @@ def simulate_wall(jobs, hold, cut, plant, ff=0.0, dead_time=DEAD_TIME, one_tick=
     engage_delay（秒）使切深晚于前馈生效：两者只用于检查前馈路径的影响，默认不用。
     记录：t（自轨迹起点）、along / into（刀尖沿墙向右 / 朝墙的偏移，mm，参考位姿取轨迹起点
     的真值）、yaw、fx fy mz（施加的力旋量）、exp_mz（名义）、feed（刀片相对墙面的进给）、
-    cmd（偏航指令）、odom_error（里程计给出的沿墙刀尖偏移减真值，mm）。
+    cmd（偏航指令）、odom_error（里程计给出的沿墙刀尖偏移减真值，mm）、odom_into / odom_yaw（里程计
+    给出的朝墙偏移与朝向，mm、rad）。
     """
     n_sub, n_dead = int(round(T / dt)), int(round(dead_time / dt))
     n_late = int(round(engage_delay / dt))
-    keys = ('t', 'along', 'into', 'yaw', 'fx', 'fy', 'mz', 'exp_mz', 'feed', 'cmd', 'odom_error')
+    keys = ('t', 'along', 'into', 'yaw', 'fx', 'fy', 'mz', 'exp_mz', 'feed', 'cmd', 'odom_error',
+            'odom_into', 'odom_yaw')
     out = []
     for job in jobs:
         hold.reset()
@@ -646,13 +729,13 @@ def simulate_wall(jobs, hold, cut, plant, ff=0.0, dead_time=DEAD_TIME, one_tick=
                 j = min(max(k * n_sub + i, 0), len(job.joints) - 1)
                 q, jd = job.joints[j], k * n_sub + i - n_late
                 depth = job.depth[jd] if 0 <= jd < len(job.depth) else 0.0
-                w = cut.step(cs.tool_position(q), depth, q[3], plant, dt)
+                w = cut.step(cs.tool_position(q), depth, q[3], plant, dt, job.direction[j])
                 plant.step(old if (i < n_dead and not one_tick) else cmd, w, dt)
             if ref is not None:
                 along, into, yaw = tip_offset(ref, plant.pose)
-                seen = tip_offset(ref_odom, plant.odom)[0]
+                seen = tip_offset(ref_odom, plant.odom)
                 rows.append((t + T, along * 1e3, into * 1e3, yaw, *w, nominal[2], cut.feed,
-                             cmd[2], (seen - along) * 1e3))
+                             cmd[2], (seen[0] - along) * 1e3, seen[1] * 1e3, seen[2]))
         rec = dict(zip(keys, np.array(rows).T))
         rec['job'] = job
         out.append(rec)

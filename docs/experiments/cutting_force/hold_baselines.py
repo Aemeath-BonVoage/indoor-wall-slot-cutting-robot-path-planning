@@ -3,14 +3,17 @@
 定点保持的对照：比例、PI、PID、扰动观测器与锁住轮子（第 14 节）.
 
   python3 hold_baselines.py --replay     # 离线重放整面墙 → hold_baselines.csv、hold_baselines_cuts.csv
-                                         #（3 进程约 10 min）
+                                         #（3 进程约 10 min；已有的行不重算）
   python3 hold_baselines.py --gains      # 观测器的带宽、延迟拍数与速度环增益（第 12.3 节末）
                                          # → hold_gains.csv（3 进程约 8 min；已有的行不重算）
   python3 hold_baselines.py              # 与 Gazebo 运行对照 → hold_baselines_gazebo.csv、
-                                         # fig_hold_baselines.png
+                                         # hold_baselines_gazebo_cuts.csv、fig_hold_baselines.png
 
 前五种控制律用第 12.4 节的重放（力控底盘、放宽的驱动限幅、材料不均匀性，规划 plan_joint，
 烧结砖 5.5 mm/s），只换控制律。PI 与 PID 的增益按极点配置取默认值，没有为这一工况另外整定。
+切削力用改正后的规则（刀片转向不变，碰到材料才有力，第 12.7 节），驱动力与偏航力矩共用 μ = 0.3 的
+摩擦上限，控制律知道这一上限（第 13 节），与对应的 Gazebo 运行相同。rule 为 follows feed 的行是原来
+的规则（两者各自限幅），fixed rotation 只改正转向，都留作对照；--gains 用原来的规则。
 
 锁住轮子是另一种做法：切割时轮子不转（抱闸或驱动器的位置伺服），靠轮地静摩擦承受切削力，
 没有反馈控制。力控底盘没有静摩擦，不能表示这种情况，所以另用 LockedPlant：每个轮沿辊子轴线
@@ -32,6 +35,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, '..', '..'))
 
+import friction_limit as fl  # noqa: E402
 import incut as ic  # noqa: E402
 import plant_sim as ps  # noqa: E402
 from plant_sim import cf  # noqa: E402
@@ -43,11 +47,13 @@ STIFFNESS = (1e4, 3e4, 1e5, 1e6)         # N/m，每个轮沿辊子轴线
 MU = (0.3, 0.6)
 ZETA = 0.1                               # 横向平移模态的阻尼比（假设）
 GAINS = ((40.0, 1), (30.0, 1), (40.0, 0), (30.0, 0))      # (ω_o rad/s, delay_steps)，首项为默认值
-FIELDS = ('source', 'hold', 'stiffness_n_m', 'mu', 'seed', 'cuts', 'peak_mean_mm', 'peak_max_mm',
-          'rms_mm', 'after_peak_max_mm', 'vertical_peak_max_mm', 'slipping_pct', 'mu_used_max')
-CUTS = ('source', 'hold', 'stiffness_n_m', 'mu', 'seed', 'station', 'cut', 'orientation',
-        'peak_mm', 'rms_mm', 'after_peak_mm', 'duration_s')
-GAZEBO = {'P': 'p_f5.5', 'PID': 'pid_f5.5', 'DOB': 'dob_f5.5', 'DOB+FF': 'dobff_f5.5'}
+RULE = 'slot contact'
+FIELDS = ('source', 'rule', 'hold', 'stiffness_n_m', 'mu', 'seed', 'cuts', 'peak_mean_mm',
+          'peak_max_mm', 'rms_mm', 'after_peak_max_mm', 'vertical_peak_max_mm', 'slipping_pct',
+          'mu_used_max')
+CUTS = ('source', 'rule', 'hold', 'stiffness_n_m', 'mu', 'seed', 'station', 'cut',
+        'orientation', 'peak_mm', 'rms_mm', 'after_peak_mm', 'duration_s')
+GAZEBO = {'P': 'p_contact', 'PID': 'pid_contact', 'DOB': 'dob_contact', 'DOB+FF': 'dobff_contact'}
 
 
 class LockedPlant:
@@ -90,30 +96,28 @@ class LockedPlant:
                      self.pose[2] + dt * self.vel[2]]
 
 
-class Cut(ps.CoupledCut):
-    """与 CoupledCut 相同，另把刀具高度告诉底盘（用来算轮压）."""
+class Cut(ps.SlotCut):
+    """与 SlotCut 相同，另把刀具高度告诉底盘（用来算轮压）."""
 
-    def step(self, tool, depth, theta, plant, dt):
+    def step(self, tool, depth, theta, plant, dt, direction=0.0):
         plant.tool_z = tool[2]
-        return super().step(tool, depth, theta, plant, dt)
+        return super().step(tool, depth, theta, plant, dt, direction)
 
 
 def replay(case):
     name, k, mu, seed = case
-    jobs = ps.station_jobs(ic.load_plan('joint'), FEED, ramp=ic.RAMP)
-    label = dict(source='offline', hold=name, stiffness_n_m=f'{k:.0f}' if k else '', mu=mu or '',
-                 seed=seed)
-    if name == 'locked':
-        hold, ff = ps.make_hold('P')
-        plant, cut = LockedPlant(k, mu), Cut(ps.PluginInhomogeneity(seed), arm_motion=False)
-    else:
-        hold, ff = ps.make_hold(name)
-        plant, cut = ps.gazebo_plant(seed=seed), ps.CoupledCut(ps.PluginInhomogeneity(seed))
+    label = dict(source='offline', rule=RULE, hold=name, stiffness_n_m=f'{k:.0f}' if k else '',
+                 mu=mu, seed=seed)
+    locked = name == 'locked'
+    jobs, hold, ff, plant = fl.setup('mu0.3', seed, True, 'P' if locked else name)
+    cut = (Cut if locked else ps.SlotCut)(ps.PluginInhomogeneity(seed), arm_motion=not locked)
+    if locked:
+        plant = LockedPlant(k, mu)
     rows = []
     for rec in ps.simulate_wall(jobs, hold, cut, plant, ff):
         rows += ic.cut_rows(rec['t'], rec['along'], rec['into'], ic.cut_spans(rec))
     out = summary(rows, **label)
-    if name == 'locked':
+    if locked:
         out.update(slipping_pct=round(100.0 * plant.slipping / plant.steps, 3),
                    mu_used_max=round(plant.mu_used, 3))
     print(out, flush=True)
@@ -162,7 +166,7 @@ def gazebo():
         for d in sorted(glob.glob(os.path.join(HERE, 'runs', f'{cfg}_joint_s[0-9]'))):
             if not os.path.exists(os.path.join(d, 'summary.yaml')):
                 continue
-            label = dict(source='gazebo', hold=name, seed=int(d[-1]))
+            label = dict(source='gazebo', rule=RULE, hold=name, mu=0.3, seed=int(d[-1]))
             c = ic.gazebo_cuts(os.path.basename(d))
             rows.append(summary(c, **label))
             cuts += [dict(x, **label) for x in c]
@@ -209,6 +213,7 @@ def figure(rows, cuts):
     for a in ax:
         a.set_yscale('log')
         fs.plain_log(a, 'y')
+    ax[0].set_yticks((2, 5, 10, 20, 50))
     fs.panel_labels(ax, ['Feedback hold laws', 'Wheels locked instead (offline)'])
     fs.save(fig, os.path.join(HERE, 'fig_hold_baselines.png'))
 
@@ -247,16 +252,22 @@ def main():
         write('hold_gains.csv', rows, tuple(rows[0]))
         return
     if args.replay:
-        cases = [(n, None, None, s) for n in LAWS for s in SEEDS]
+        cases = [(n, None, 0.3, s) for n in LAWS for s in SEEDS]
         cases += [('locked', k, mu, s) for k in STIFFNESS for mu in MU for s in SEEDS]
+        old, old_cuts = read('hold_baselines.csv'), read('hold_baselines_cuts.csv')
+        done = {(x['hold'], x['stiffness_n_m'], float(x['mu']), int(x['seed']))
+                for x in old if x['rule'] == RULE}
         with Pool(args.jobs) as pool:
-            out = pool.map(replay, cases, chunksize=1)
-        write('hold_baselines.csv', [a for a, _ in out], FIELDS)
-        write('hold_baselines_cuts.csv', [x for _, b in out for x in b], CUTS)
+            out = pool.map(replay, [c for c in cases if (c[0], f'{c[1]:.0f}' if c[1] else '',
+                                                         *c[2:]) not in done], chunksize=1)
+        write('hold_baselines.csv', old + [a for a, _ in out], FIELDS)
+        write('hold_baselines_cuts.csv', old_cuts + [x for _, b in out for x in b], CUTS)
         return
     rows, cuts = gazebo()
     write('hold_baselines_gazebo.csv', rows, FIELDS)
-    figure(read('hold_baselines.csv') + rows, read('hold_baselines_cuts.csv') + cuts)
+    write('hold_baselines_gazebo_cuts.csv', cuts, CUTS)
+    figure([x for x in read('hold_baselines.csv') if x['rule'] == RULE] + rows,
+           [x for x in read('hold_baselines_cuts.csv') if x['rule'] == RULE] + cuts)
     for x in rows:
         print({k: x[k] for k in FIELDS if k in x})
 
