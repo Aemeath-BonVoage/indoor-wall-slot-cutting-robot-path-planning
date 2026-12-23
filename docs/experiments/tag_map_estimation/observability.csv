@@ -1,0 +1,15 @@
+case,heading_deg,unknowns,rank,unobservable,sigma_d,sigma_u,sigma_psi,sigma_s,sigma_m0,sigma_m2,sigma_m4,sigma_e,sigma_f
+"laser only, square to the wall",0.0,4,2,u:+1 | s:+1,0.17,inf,0.226,inf,,,,,
+"laser only, heading 0.5 deg",0.5,4,3,u:+1,0.204,inf,0.355,5.13,,,,,
+"reference tag, standing still",0.0,4,3,s:+1,0.198,0.502,0.7,inf,,,,,
+"reference tag, strafing 0.3 m in view",0.0,4,4,,0.22,0.511,0.665,0.117,,,,,
+reference tag at both ends of a round trip,0.0,4,3,s:+1,0.0934,0.155,0.193,inf,,,,,
+"two tags 0.6 m apart in one frame, standing still",0.0,5,4,s:+1,0.193,0.478,0.665,inf,,0.152,,,
+"two tags 1.2 m apart, each seen standing still",0.0,5,4,s:+0.081 m4:+1,0.125,0.153,0.156,inf,,,inf,,
+"same, spacing measured",0.0,4,4,,0.125,0.153,0.156,0.0123,,,,,
+"same, tags also used while strafing in view",0.0,5,5,,0.124,0.137,0.154,0.0399,,,0.419,,
+"three tags, one pass, no tag fixed",0.0,7,6,u:+1 m0:+1 m2:+1 m4:+1,0.123,inf,0.154,0.0242,inf,inf,inf,,
+"three tags, one pass, reference fixed",0.0,6,6,,0.123,0.132,0.154,0.0242,,0.158,0.267,,
+"same, tag size unknown",0.0,7,7,,0.125,0.132,0.154,0.0546,,0.341,0.661,0.504,
+"same, tag size and focal length unknown",0.0,8,7,s:+0.081 m2:+0.5 m4:+1 e:-0.833 f:+0.833,0.125,0.132,0.154,inf,,inf,inf,inf,inf
+"same, spacing 0-4 measured",0.0,7,7,,0.125,0.132,0.154,0.00933,,0.0858,,0.223,0.551

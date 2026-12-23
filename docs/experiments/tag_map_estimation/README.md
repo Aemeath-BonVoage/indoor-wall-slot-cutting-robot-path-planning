@@ -45,8 +45,30 @@
 - **同帧两个标记直接给出间距**：`y_i − y_j = m_j − m_i`，与 `ψ`（一阶）、里程计、`s` 都无关。间距 0.6 m 的标记在观测位姿下同框的范围约为底盘位于两标记之间的 0.2 m（可见窗口 0.81 m，见 3.1 节）。
 - **一个标记在画面中移动给出 `s`**：同一标记两次观测之间的净横移 `D` 使 `s` 的信息按 `D²` 增长（along_wall 报告 2.4 节）。
 - **不同时刻看到两个标记时，间距与 `s` 耦合**：`m_j − m_i = (1 + s)·D_odom + (y_i − y_j)`。只有这一类信息时二者不可分；但只要有上一条（任何一个标记在画面中移动过）或同帧观测，`s` 与 `m_j` 就都可观测。**一段已知的标记间距**在这里的作用是替代“画面中的移动”来固定 `s`。
-- **相机尺度是近似的第二个规范自由度**：标记打印尺寸或焦距的比例误差 `e` 使横向测量整体乘 `(1 + e)`，在线估计的地图与 `s` 会跟着缩放，站点误差 ≈ `e·u`（离参考标记 0.9 m、`e` = 0.1 % 时 0.9 mm）。`e` 只由深度测量对激光的弱约束可观测；一段卷尺实测的标记间距（例如 1.2 m ± 0.5 mm，0.04 %）可以把它固定。Gazebo 的相机没有这项误差。
+- **标记边长的误差是近似的第二个规范自由度**：打印尺寸的比例误差 `e` 使标记的横向与深度测量同乘 `(1 + e)`，在线估计的地图与 `s` 会跟着缩放，站点误差 ≈ `e·u`（离参考标记 0.9 m、`e` = 0.1 % 时 0.9 mm）。`e` 只能由标记深度与激光距离的对比看出，信息很弱；焦距误差只改变深度，不改变横向（横向 = 像素坐标 × 深度 / 焦距，两处相消；[视觉伺服对比](../ibvs_vs_pbvs/README.md)的标定误差试验中，焦距差 1 % 时纯图像方法只有法向偏 5.5 mm），但它与 `e` 都未知时深度对比也失去作用。一段卷尺实测的标记间距（例如 1.2 m ± 0.5 mm，0.04 %）可以把它固定。Gazebo 的相机没有这项误差。
 - **高度与标记朝向**：标记中心的高度 `v_i` 由每次检测直接给出（滑台高度由关节读数已知），没有规范自由度，但与沿墙精度无关，没有放进滤波器；标记绕法向的旋转不改变中心位置；PnP 的旋转本来就不使用（10 cm 标记在 0.55 m 处朝向可观测性很弱，[`fine_alignment`](../fine_alignment/README.md) 2.1 节）。
+
+**数值检验。** 以上各条用雅可比的秩核对（[`observability.py`](observability.py)，数据 [`observability.csv`](observability.csv)）：运动方程与测量方程直接用滤波器的实现，里程计增量当作已知输入，求一段运动中全部测量对初始状态与未知常数的导数；列不满秩时，零空间就是这组测量分辨不出的方向。除注明外正对墙面，离墙 0.7 m。
+
+| 测量与运动 | 未知量 | 秩 / 未知量数 | 分辨不出的方向 |
+|---|---|---|---|
+| 只有激光，横移 1.2 m | `d, u, ψ, s` | 2 / 4 | `u`、`s` |
+| 同上，朝向偏 0.5° | 同上 | 3 / 4 | `u` |
+| 参考标记在视野内，停着 | 同上 | 3 / 4 | `s` |
+| 参考标记在视野内，横移 0.3 m | 同上 | 4 / 4 | — |
+| 横移 0.8 m 再返回，只在两端停着时看到参考标记 | 同上 | 3 / 4 | `s` |
+| 同框看到间距 0.6 m 的两个标记，停着 | 加 `m_2` | 4 / 5 | `s`（`m_2` 可观测） |
+| 间距 1.2 m 的两个标记，只在停着时各看到一次 | 加 `m_4` | 4 / 5 | `s` 与 `m_4` 耦合：`s` 每变 1 %，`m_4` 变 12.3 mm |
+| 同上，间距已实测 | `d, u, ψ, s` | 4 / 4 | — |
+| 间距未实测，但横移中也使用视野内的标记 | 加 `m_4` | 5 / 5 | — |
+| 三个标记，一遍作业，参考标记也当作未知 | 加 `m_0, m_2, m_4` | 6 / 7 | `u` 与全部 `m` 同时平移 |
+| 同上，固定参考标记（默认配置） | 加 `m_2, m_4` | 6 / 6 | — |
+| 同上，标记边长也未知 | 再加 `e` | 7 / 7 | —（只靠深度与激光的对比） |
+| 同上，焦距也未知 | 再加 `e, f` | 7 / 8 | `s` 与全部 `m` 按同一比例缩放，`e` 与 `f` 相抵 |
+| 同上，0–4 的间距已实测 | `m_4` 已知 | 7 / 7 | — |
+
+- 只有激光时，底盘若偏着横移，离墙距离的变化也带有横移量，`s` 在理论上变为可观测，但很弱：偏 0.5°、横移 1.2 m 时标准差下界为 5.1 %，与先验（5 %）相当，没有实际帮助。
+- 秩只说明能不能分辨，不说明精度；表中没有计入里程计的随机打滑与各项系统误差，精度见第 4、5 节。
 
 ### 2.3 估计器的选择
 
@@ -583,8 +605,8 @@ nice -n 19 python3 monte_carlo.py --layout 6 --scale 1
 python3 monte_carlo.py --summary
 # 5. 回放、偏差检验、不依赖标记的估算、Gazebo 方案的预期值
 python3 replay.py && python3 bias_analysis.py && python3 marker_free.py && python3 gazebo_predictions.py
-# 6. 图
-python3 make_figures.py
+# 6. 可观测性的数值检验（2.2 节，约 5 s）与图
+python3 observability.py && python3 make_figures.py
 # 7. Gazebo 验证（第 8 节；约 5 min / 次，20 次；数据包写到 ~/scr_bags/tag_map_val/），汇总与图
 bash run_gazebo.sh
 python3 gazebo_validation.py
@@ -592,4 +614,4 @@ python3 gazebo_validation.py
 colcon test --packages-select scr_arm_controller && colcon test-result --verbose
 ```
 
-**数据文件**：[`bag_data/`](bag_data/)（4 次运行的轮式里程计、真值、陀螺、激光墙面拟合、估计器周期记录、阶段）、[`noise_model.yaml`](noise_model.yaml)、[`noise_segments.csv`](noise_segments.csv)、[`noise_tag_residuals.csv`](noise_tag_residuals.csv)、[`validation.csv`](validation.csv)、[`mc/`](mc/)（逐次试验）、[`mc_summary.csv`](mc_summary.csv)、[`consistency.csv`](consistency.csv)、[`replay_covisible.csv`](replay_covisible.csv)、[`replay_map.csv`](replay_map.csv)、[`replay_stations.csv`](replay_stations.csv)、[`bias_gazebo.csv`](bias_gazebo.csv)、[`bias_sim.csv`](bias_sim.csv)、[`marker_free.csv`](marker_free.csv)、[`gazebo_predictions.csv`](gazebo_predictions.csv)；Gazebo 验证：[`gazebo_runs/`](gazebo_runs/)（每次运行的站点记录、估计器周期记录、导出的地图、任务层日志；刀尖轨迹 `tool_trace.csv.gz`）、[`gazebo_runs_discarded/`](gazebo_runs_discarded/)、[`gazebo_runs.csv`](gazebo_runs.csv)、[`gazebo_vs_prediction.csv`](gazebo_vs_prediction.csv)、[`gazebo_map_history.csv`](gazebo_map_history.csv)。
+**数据文件**：[`bag_data/`](bag_data/)（4 次运行的轮式里程计、真值、陀螺、激光墙面拟合、估计器周期记录、阶段）、[`noise_model.yaml`](noise_model.yaml)、[`noise_segments.csv`](noise_segments.csv)、[`noise_tag_residuals.csv`](noise_tag_residuals.csv)、[`validation.csv`](validation.csv)、[`mc/`](mc/)（逐次试验）、[`mc_summary.csv`](mc_summary.csv)、[`consistency.csv`](consistency.csv)、[`replay_covisible.csv`](replay_covisible.csv)、[`replay_map.csv`](replay_map.csv)、[`replay_stations.csv`](replay_stations.csv)、[`bias_gazebo.csv`](bias_gazebo.csv)、[`bias_sim.csv`](bias_sim.csv)、[`marker_free.csv`](marker_free.csv)、[`observability.csv`](observability.csv)、[`gazebo_predictions.csv`](gazebo_predictions.csv)；Gazebo 验证：[`gazebo_runs/`](gazebo_runs/)（每次运行的站点记录、估计器周期记录、导出的地图、任务层日志；刀尖轨迹 `tool_trace.csv.gz`）、[`gazebo_runs_discarded/`](gazebo_runs_discarded/)、[`gazebo_runs.csv`](gazebo_runs.csv)、[`gazebo_vs_prediction.csv`](gazebo_vs_prediction.csv)、[`gazebo_map_history.csv`](gazebo_map_history.csv)。
