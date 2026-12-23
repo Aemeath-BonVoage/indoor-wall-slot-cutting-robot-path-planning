@@ -2,7 +2,7 @@
 
 ![完整多站开槽演示](slot_demo.gif)
 
-*room3 南墙两条槽的联合规划（11 个停靠站、80 个机械臂点）在 Gazebo 中端到端执行（当前默认配置：每站一条连续轨迹），仿真时间约 200 s，按阶段加速（导航与切割 ×10，精对位 ×4）。上：Gazebo 演示相机；下：导航阶段为占据栅格地图与真值底盘轨迹，之后为墙面立面图（规划槽线、每站机械臂窗口与真值刀尖轨迹）。MP4 版本：[`slot_demo.mp4`](slot_demo.mp4)。*
+*room3 南墙两条槽的联合规划（11 个停靠站、80 个机械臂点）在 Gazebo 中端到端执行（机械臂每站一条连续轨迹），仿真时间 201 s，按阶段加速（导航与切割 ×10，精对位 ×4）。上：Gazebo 演示相机；下：导航阶段为占据栅格地图与真值底盘轨迹，之后为墙面立面图（规划槽线、每站机械臂窗口与真值刀尖轨迹）。MP4 版本：[`slot_demo.mp4`](slot_demo.mp4)。*
 
 ## 问题
 
@@ -23,7 +23,7 @@
 
 演示动画由本目录的两个脚本生成：
 
-- [`make_slot_demo.py`](make_slot_demo.py)：读取一次执行的记录（`tool_trace.csv`、`summary.yaml`）与演示相机帧，逐帧合成。上方为 Gazebo 相机（导航阶段用 `overview` 俯视，到达墙前后用 `oblique`）；下方在导航阶段为占据栅格地图 + 真值底盘轨迹，之后为墙面立面图（与 `plan_viz` 使用同一份墙面几何 `scr_viz.wall_model`，刀尖轨迹为记录器的真值）。按阶段以不同倍速抽帧（仿真时间），GIF 用 ffmpeg 两遍调色板压缩，MP4 用 libx264。
+- [`make_slot_demo.py`](make_slot_demo.py)：读取一次执行的记录（`tool_trace.csv`、`summary.yaml`）与演示相机帧，逐帧合成。上方为 Gazebo 相机（导航阶段用 `overview` 俯视，到达墙前后用 `oblique`）；下方在导航阶段为占据栅格地图 + 真值底盘轨迹，之后为墙面立面图（与 `plan_viz` 使用同一份墙面几何 `scr_viz.wall_model`，刀尖轨迹为记录器的真值）。按阶段以不同倍速抽帧（仿真时间），GIF 用 ffmpeg 两遍调色板压缩，MP4 用 libx264。动画结束于任务完成的时刻（`summary.yaml` 的 `sim_time_s`；记录器之后还多录约 10 s，不画出），所以右上角的时钟与结尾字幕中的总耗时一致；字幕中的预测时间按 `--time-model` 给出的时间模型由停靠站重新计算。
 - [`replay_rviz.py`](replay_rviz.py)：用 rosbag2 回放一次执行，`plan_viz` 与 RViz 都用包内的仿真时钟，`plan_viz` 从回放的 `/gazebo/link_states` 推算刀尖轨迹（与在线运行的计算完全相同），按仿真时间截取 RViz 窗口。
 
 在 4 GB 内存的机器上，Gazebo + Nav2 + 任务层 + 两台演示相机 + rosbag2 录制可以同时运行（运行中可用内存约 0.8 GB），RViz 不与仿真同时运行，而是事后回放数据包。
@@ -32,23 +32,26 @@
 
 ### 演示运行
 
-联合规划（[plan_validation](../plan_validation/README.md) 中的 `plans/plan_joint.yaml`），种子 1，当前默认配置（机械臂每站一条连续轨迹，[arm_trajectory](../arm_trajectory/README.md)），另外生成 6 个墙面实体（插座 2、新线盒 2、开关、配电箱）与两台演示相机（Gazebo，n = 1；数据在 [`runs/demo_joint_cont`](../plan_validation/runs/demo_joint_cont/)）：
+联合规划（[plan_validation](../plan_validation/README.md) 中的 `plans/plan_joint.yaml`），种子 1，录制时的默认配置（机械臂每站一条连续轨迹，[arm_trajectory](../arm_trajectory/README.md)；标记地图按已知值使用，定点保持为比例控制律），另外生成 6 个墙面实体（插座 2、新线盒 2、开关、配电箱）与两台演示相机（Gazebo，n = 1；数据在 [`runs/demo_joint_cont`](../plan_validation/runs/demo_joint_cont/)）：
 
 | 指标 | 结果 |
 |---|---|
 | 停靠站 | 11 / 11 完成，无恢复，覆盖率 100 % |
 | 各站耗时之和 / 总仿真时间 | 162.6 s（时间模型 `traj_v1` 预测 160.9 s）/ 201.3 s |
-| 到站沿墙误差最大值（真值） | 1.64 mm |
+| 到站误差（底盘，补偿前），11 站最大值 | 1.64 mm |
+| 刀尖沿墙误差（补偿后），11 站最大值 | 0.30 mm |
 | 刀尖轨迹误差 平均 / p95 / 最大 | 0.18 / 0.29 / 1.66 mm |
 
-不生成墙面实体、不开演示相机的连续轨迹联合规划运行为 159.9–163.1 s、最大沿墙误差 1.0–2.1 mm（[arm_trajectory](../arm_trajectory/README.md) 的 `cont_joint_s1/s2` 与 [execution_issues](../execution_issues/README.md) 的 `dry_p_joint_s1/s2`，n = 4）；演示运行慢 0–3 s，在这一范围的上沿，实体与相机对执行没有可见的影响。规划文件中记录的预测时间 228.1 s 来自逐点执行的时间模型 `align_v3`。
+（到站误差与刀尖沿墙误差的定义见 [along_wall_accuracy](../along_wall_accuracy/README.md) 4.8 节，数值取自 [`pooled_accuracy.csv`](../along_wall_accuracy/pooled_accuracy.csv)。）录制之后的默认值又有两处改变：标记地图改为在线估计，定点保持改为扰动观测器；新默认配置的 4 次整墙运行见 [tag_map_estimation](../tag_map_estimation/README.md#810-默认开启与开启后的核对) 8.10 节，演示没有重录。
 
-**此前的版本**：早期录制的演示（机械臂逐点执行，每点 2 s）各站耗时之和 229.0 s（预测 228.1 s）、总仿真时间 268.5 s，到站沿墙误差最大 1.49 mm，刀尖轨迹误差 0.20 / 0.23 / 1.29 mm；数据在 [`runs/demo_joint`](../plan_validation/runs/demo_joint/)。换成连续轨迹后各站耗时之和少 66 s（−29 %），与 arm_trajectory 报告中的 −29.8 % 一致。
+不生成墙面实体、不开演示相机的连续轨迹联合规划运行为 159.9–163.1 s、到站误差最大 1.0–2.1 mm（[arm_trajectory](../arm_trajectory/README.md) 的 `cont_joint_s1/s2` 与 [execution_issues](../execution_issues/README.md) 的 `dry_p_joint_s1/s2`，n = 4）；演示运行的 162.6 s 在这一范围之内（与各次相差 −0.5 到 +2.7 s），实体与相机对执行没有可见的影响。时间模型的误差为 −1.7 s（1.0 %）。规划文件中保存的预测时间 228.1 s 来自规划当时的时间模型 `align_v3`（逐点执行），与连续轨迹的执行时间不可比；动画结尾字幕曾直接引用它，现已改为按 `traj_v1` 重算的 160.9 s。
+
+**此前的版本**：早期录制的演示（机械臂逐点执行，每点 2 s）各站耗时之和 229.0 s（预测 228.1 s）、总仿真时间 268.5 s，到站误差最大 1.49 mm、刀尖沿墙误差最大 0.22 mm，刀尖轨迹误差 0.20 / 0.23 / 1.29 mm；数据在 [`runs/demo_joint`](../plan_validation/runs/demo_joint/)。换成连续轨迹后各站耗时之和少 66 s（−29 %），与 arm_trajectory 报告中的 −29.8 % 一致。
 
 | 素材 | 内容 | 大小 |
 |---|---|---|
-| [`slot_demo.gif`](slot_demo.gif) | 800 × 704，10 帧/s，26.4 s，264 帧 | 2.3 MB |
-| [`slot_demo.mp4`](slot_demo.mp4) | 同上，H.264 | 0.4 MB |
+| [`slot_demo.gif`](slot_demo.gif) | 800 × 704，10 帧/s，25.3 s，253 帧 | 2.3 MB |
+| [`slot_demo.mp4`](slot_demo.mp4) | 同上，H.264 | 0.3 MB |
 | [`demo_nav.png`](demo_nav.png) | 导航阶段 | 42 KB |
 | [`demo_align.png`](demo_align.png) | 参考标记处精对位 | 89 KB |
 | [`demo_cut.png`](demo_cut.png) | 第 9 站切割 | 97 KB |
@@ -129,7 +132,7 @@ python3 docs/experiments/plan_validation/run_validation.py \
 # 3. 合成 GIF / MP4 / 截图（约 30 s）
 python3 docs/experiments/demo/make_slot_demo.py docs/experiments/plan_validation/runs/demo_joint_cont \
     ~/scr_media/demo_frames_cont --task src/scr_viz/config/wall_task_room3_south_demo.yaml \
-    --plan docs/experiments/plan_validation/runs/demo_joint_cont/slot_plan.yaml \
+    --plan docs/experiments/plan_validation/runs/demo_joint_cont/slot_plan.yaml --time-model traj_v1 \
     --gif docs/experiments/demo/slot_demo.gif --mp4 docs/experiments/demo/slot_demo.mp4 \
     --stills docs/experiments/demo
 # 4. RViz 回放与截图（RViz 窗口出现在桌面上；Wayland 下经 XWayland 用 xwd 截取；

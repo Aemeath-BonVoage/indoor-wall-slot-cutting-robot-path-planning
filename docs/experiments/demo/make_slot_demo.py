@@ -17,6 +17,11 @@ RViz 中 scr_viz plan_viz 的 Marker 使用同一份墙面几何（scr_viz.wall_
 记录器从 /gazebo/link_states 算得的真值。
 
 各阶段按不同倍速抽帧（仿真时间）。GIF 用 ffmpeg 两遍调色板压缩；MP4 用 libx264。
+
+动画结束于任务完成的时刻（summary.yaml 的 sim_time_s，记录器在此之后还会多录约 10 s），右上角
+的时钟因此与结尾字幕中的任务总耗时一致。结尾字幕中的预测时间按 --time-model 指定的预设
+（slot_plan.TIME_MODELS）由停靠站重新计算，而不取规划文件里保存的值：后者用的是规划当时的
+时间模型，执行方式改变后就不再对应。连续轨迹的运行用 traj_v1（默认），逐点执行用 align_v3。
 """
 import argparse
 import csv
@@ -34,6 +39,10 @@ from PIL import Image, ImageDraw, ImageFont
 from scr_viz import markers as mk
 from scr_viz import wall_model as wm
 
+REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..'))
+sys.path.insert(0, os.path.join(REPO, 'src', 'scr_planner', 'python'))
+import slot_plan  # noqa: E402
+
 W = 800                 # 画面宽度（px）
 CAPTION_H = 44
 CAM_H = 390             # 相机画面高度（800 × 450 的原图裁去上下各 30 px）
@@ -44,8 +53,7 @@ FONT_BOLD = '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf'
 TAGS_X = {5: 8.72, 0: 8.42, 1: 8.12, 2: 7.82, 3: 7.52, 4: 7.22}
 TAG_V, TAG_SIZE = 0.70, 0.10
 MAPPED_TAGS = (0, 2, 4)
-MAP_YAML = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', 'src',
-                        'scr_navigation', 'maps', 'my_map.yaml')
+MAP_YAML = os.path.join(REPO, 'src', 'scr_navigation', 'maps', 'my_map.yaml')
 NAV_GOAL = (8.42, -3.925 + 1.2)     # 导航目标：参考标记正前方 1.2 m（执行器的 Nav2 目标）
 
 
@@ -65,14 +73,22 @@ def load_trace(run_dir):
                 base_d=np.array([float(r['base_d']) for r in rows]))
 
 
-def phase_times(tr):
-    """导航开始、精对位开始、第一站开始、结束（仿真时间 s）."""
+def phase_times(tr, duration):
+    """导航开始、精对位开始、第一站开始、任务完成（仿真时间 s）；duration 为任务总耗时."""
     t = tr['t']
     i_align = int(np.argmax(tr['phase'] == 'align'))
     i_st = int(np.argmax(tr['station'] >= 0))
     i_move = int(np.argmax((tr['phase'] == 'move') & (t > t[i_align])))
     return dict(nav=float(t[0]), align=float(t[i_align]),
-                stations=float(min(t[i_move], t[i_st])), end=float(t[-1]))
+                stations=float(min(t[i_move], t[i_st])),
+                end=float(min(t[-1], t[0] + duration)))
+
+
+def predicted_time(plan, time_model):
+    """按给定的时间模型预设重算各站耗时之和（s）."""
+    p = slot_plan.plan_from_dict(plan)[0]
+    tm = slot_plan.TimeModel.preset(time_model)
+    return slot_plan.predict_time(p.stations, p.start_u, tm)['t_total']
 
 
 def schedule(ev, fps, speed_nav, speed_align, speed_cut, hold_start=1.0, hold_end=2.5):
@@ -290,6 +306,9 @@ def main():
     ap.add_argument('--speed-cut', type=float, default=10.0)
     ap.add_argument('--overview', default='overview')
     ap.add_argument('--close', default='oblique')
+    ap.add_argument('--time-model', default='traj_v1',
+                    help='结尾字幕中预测时间所用的时间模型预设，须与本次运行的执行方式一致：'
+                         'traj_v1 连续轨迹（默认）、align_v3 逐点执行')
     ap.add_argument('--frames-dir', help='保留中间帧（默认用临时目录）')
     a = ap.parse_args()
 
@@ -299,7 +318,9 @@ def main():
     with open(os.path.join(a.run_dir, 'summary.yaml'), encoding='utf-8') as f:
         summ = yaml.safe_load(f)
     tr = load_trace(a.run_dir)
-    ev = phase_times(tr)
+    ev = phase_times(tr, summ['sim_time_s'])
+    t_pred = predicted_time(plan, a.time_model)
+    print(f'各站耗时之和：实测 {summ["stations_total_s"]:.1f} s，{a.time_model} 预测 {t_pred:.1f} s')
     print('阶段（仿真时间 s）：', {k: round(v, 1) for k, v in ev.items()})
     cams = {k: CameraFrames(os.path.join(a.camera_dir, k)) for k in (a.overview, a.close)
             if os.path.isdir(os.path.join(a.camera_dir, k))}
@@ -316,7 +337,7 @@ def main():
     stills = {}
     want = {'nav': ev['nav'] + 0.55 * (ev['align'] - ev['nav']),
             'align': ev['align'] + 0.6 * (ev['stations'] - ev['align']),
-            'cut': ev['stations'] + 0.62 * (ev['end'] - ev['stations'])}
+            'cut': ev['stations'] + 0.68 * (ev['end'] - ev['stations'])}
     for i, (t, speed) in enumerate(sched):
         k = int(np.searchsorted(tr['t'], t, side='right')) - 1
         station = int(last_station[max(k, 0)])
@@ -328,9 +349,8 @@ def main():
                      f'{summ["sim_time_s"]:.0f} s (simulated time)')
             sub = (f'tool path error mean {summ["path_err_mean_mm"]:.2f} mm, '
                    f'p95 {summ["path_err_p95_mm"]:.2f} mm; coverage '
-                   f'{100 * summ["coverage"]:.0f} %; stations total '
-                   f'{summ["stations_total_s"]:.0f} s vs predicted '
-                   f'{plan["prediction"]["t_total"]:.0f} s')
+                   f'{100 * summ["coverage"]:.0f} %; sum of station times '
+                   f'{summ["stations_total_s"]:.1f} s, predicted {t_pred:.1f} s')
             speed = 0
         frame = Image.new('RGB', (W, CAPTION_H + CAM_H + WALL_H))
         frame.paste(caption(title, sub, speed), (0, 0))
