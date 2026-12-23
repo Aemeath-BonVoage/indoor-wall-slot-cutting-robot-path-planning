@@ -1,0 +1,61 @@
+[INFO] [1797990004.135857197] [slot_plan_recorder]: S-1/4 NavigateToMarker
+[INFO] [1797990036.327188878] [slot_plan_recorder]: S-1/4 FineAlign
+[INFO] [1797990052.580137927] [slot_plan_recorder]: S0/4 MoveToStation
+[INFO] [1797990060.357791707] [slot_plan_recorder]: S0/4 HoldBase+CutStation
+[INFO] [1797990060.751999805] [slot_plan_recorder]: S0 到站真值误差: lateral_mm=-0.27, standoff_mm=-0.12, yaw_deg=-0.03
+[INFO] [1797990065.817756071] [slot_plan_recorder]: S0/4 
+[INFO] [1797990065.826121946] [slot_plan_recorder]: S1/4 MoveToStation
+[INFO] [1797990071.498175687] [slot_plan_recorder]: S1/4 HoldBase+CutStation
+[INFO] [1797990071.846475368] [slot_plan_recorder]: S1 到站真值误差: lateral_mm=-0.14, standoff_mm=0.01, yaw_deg=-0.02
+[INFO] [1797990080.148043346] [slot_plan_recorder]: S1/4 
+[INFO] [1797990080.154489286] [slot_plan_recorder]: S2/4 MoveToStation
+[INFO] [1797990087.375215429] [slot_plan_recorder]: S2/4 HoldBase+CutStation
+[INFO] [1797990087.751855688] [slot_plan_recorder]: S2 到站真值误差: lateral_mm=0.48, standoff_mm=-0.41, yaw_deg=0.03
+[INFO] [1797990095.279549895] [slot_plan_recorder]: S2/4 
+[INFO] [1797990095.284812339] [slot_plan_recorder]: S3/4 MoveToStation
+[INFO] [1797990103.518090330] [slot_plan_recorder]: S3/4 HoldBase+CutStation
+[INFO] [1797990103.967789233] [slot_plan_recorder]: S3 到站真值误差: lateral_mm=-0.17, standoff_mm=-0.00, yaw_deg=-0.01
+[INFO] [1797990111.312299061] [slot_plan_recorder]: S3/4 RetractAtEnd
+[INFO] [1797990114.943543852] [slot_plan_recorder]: S3/4 
+[INFO] [1797990117.179351727] [slot_plan_recorder]: 
+  trace_samples: 1626
+  cutting_samples: 177
+  path_err_mean_mm: 0.18603605661120723
+  path_err_p95_mm: 0.19599322970038635
+  path_err_max_mm: 1.0360647424953875
+  tip_depth_mean_mm: -10.018090408372258
+  tip_depth_max_mm: -9.792780818804747
+  arm_x_mean: 0.5304467998134651
+  coverage: 0.14928057553956833
+  coverage_path: 0.14928057553956833
+  plan_partition: dp
+  plan_order: sweep
+  predicted_t_total: 228.1
+  stations_total_s: 41.41
+  dry_run_gap: 0.01
+  compensation: True
+  stations: 4
+  stations_done: 4
+  all_ok: True
+  sim_time_s: 81.34
+  wall_time_s: 113.0454249382019
+  slot_length_m: 2.7600000000000002
+  executor: behavior_tree
+  recoveries: 0
+  error: None
+  station_lateral_mm_mean_abs: 0.26329039020744904
+  station_lateral_mm_max_abs: 0.4805477692471083
+  station_standoff_mm_mean_abs: 0.13475977242349835
+  station_standoff_mm_max_abs: 0.4088426600954431
+  station_yaw_deg_mean_abs: 0.02254623060041364
+  station_yaw_deg_max_abs: 0.028739762859881706
+  station_base_drift_mm_mean_abs: 0.22698168517799608
+  station_base_drift_mm_max_abs: 0.24318706012278987
+  station_sensed_yaw_deg_mean_abs: 0.027706929841209593
+  station_sensed_yaw_deg_max_abs: 0.036308140950862385
+  station_move_s_mean_abs: 5.074999999999999
+  station_move_s_max_abs: 6.040000000000006
+  stations_converged: 4
+  realignments: 0
+  final_lateral_scale: -0.031057101310902453
+  final_sigma_scale: 0.0035160331543458313

@@ -1,0 +1,65 @@
+[INFO] [1797987260.875611136] [slot_plan_recorder]: S-1/4 NavigateToMarker
+[INFO] [1797987292.847276981] [slot_plan_recorder]: S-1/4 FineAlign
+[INFO] [1797987309.425761739] [slot_plan_recorder]: S0/4 MoveToStation
+[INFO] [1797987320.040537140] [slot_plan_recorder]: S0/4 HoldBase+CutStation
+[INFO] [1797987320.383774389] [slot_plan_recorder]: S0 到站真值误差: lateral_mm=-0.83, standoff_mm=-0.23, yaw_deg=-0.08
+[INFO] [1797987325.482721074] [slot_plan_recorder]: S0/4 
+[INFO] [1797987325.485473333] [slot_plan_recorder]: S1/4 MoveToStation
+[INFO] [1797987331.774662438] [slot_plan_recorder]: S1/4 HoldBase+CutStation
+[INFO] [1797987332.138852663] [slot_plan_recorder]: S1 到站真值误差: lateral_mm=-0.56, standoff_mm=-0.02, yaw_deg=-0.07
+[INFO] [1797987338.889671071] [slot_plan_recorder]: S1/4 
+[INFO] [1797987338.894019153] [slot_plan_recorder]: S2/4 MoveToStation
+[INFO] [1797987345.043443909] [slot_plan_recorder]: S2/4 HoldBase+CutStation
+[INFO] [1797987345.406633960] [slot_plan_recorder]: S2 到站真值误差: lateral_mm=-0.48, standoff_mm=-0.05, yaw_deg=-0.03
+[INFO] [1797987354.170522278] [slot_plan_recorder]: S2/4 
+[INFO] [1797987354.175810722] [slot_plan_recorder]: S3/4 MoveToStation
+[INFO] [1797987364.775501418] [slot_plan_recorder]: S3/4 RetractArm（已恢复 1 次）
+[INFO] [1797987368.683228341] [slot_plan_recorder]: S3/4 ReturnToMarker（已恢复 1 次）
+[INFO] [1797987371.040779133] [slot_plan_recorder]: S3/4 FineAlign（已恢复 1 次）
+[INFO] [1797987392.649606855] [slot_plan_recorder]: S3/4 RetractArm（已恢复 2 次）
+[INFO] [1797987396.661935145] [slot_plan_recorder]: S3/4 ReapproachMarker（已恢复 2 次）
+[INFO] [1797987398.926313539] [slot_plan_recorder]: S3/4 FineAlign（已恢复 2 次）
+[INFO] [1797987410.423180086] [slot_plan_recorder]: S3/4 （已恢复 2 次）
+[INFO] [1797987412.700899927] [slot_plan_recorder]: 
+  trace_samples: 2171
+  cutting_samples: 124
+  path_err_mean_mm: 0.16724814825067807
+  path_err_p95_mm: 0.19349229509995902
+  path_err_max_mm: 0.2067177149409627
+  tip_depth_mean_mm: -10.053936113187858
+  tip_depth_max_mm: -9.836198850880606
+  arm_x_mean: 0.5304758894268253
+  coverage: 0.10611510791366907
+  coverage_path: 0.10611510791366907
+  plan_partition: dp
+  plan_order: sweep
+  predicted_t_total: 228.1
+  stations_total_s: 33.980000000000004
+  dry_run_gap: 0.01
+  compensation: True
+  stations: 4
+  stations_done: 3
+  all_ok: False
+  sim_time_s: 108.25999999999999
+  wall_time_s: 151.80809831619263
+  slot_length_m: 2.7600000000000002
+  executor: behavior_tree
+  recoveries: 0
+  error: station S3 failed (FineAlign aborted: stale measurements: 里程计滞后 595 ms)
+  station_lateral_mm_mean_abs: 0.6227482718653329
+  station_lateral_mm_max_abs: 0.8270824377050179
+  station_standoff_mm_mean_abs: 0.09793165787545337
+  station_standoff_mm_max_abs: 0.22687497253071065
+  station_yaw_deg_mean_abs: 0.05884723416263072
+  station_yaw_deg_max_abs: 0.07825052617869868
+  station_base_drift_mm_mean_abs: 0.19789663314153536
+  station_base_drift_mm_max_abs: 0.21929729717706464
+  station_sensed_yaw_deg_mean_abs: 0.021892629592523406
+  station_sensed_yaw_deg_max_abs: 0.04128475002107914
+  station_move_s_mean_abs: 5.856666666666665
+  station_move_s_max_abs: 7.969999999999999
+  stations_converged: 3
+  realignments: 0
+  final_lateral_scale: -0.03871827832309839
+  final_sigma_scale: 0.003998061916334764
+[ros2run]: Process exited with failure 1

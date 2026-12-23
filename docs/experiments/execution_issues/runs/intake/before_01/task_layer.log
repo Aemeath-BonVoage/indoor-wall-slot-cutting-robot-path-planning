@@ -1,0 +1,300 @@
+[INFO] [task_skill_server-9]: process started with pid [253144]
+[INFO] [task_executor-10]: process started with pid [253146]
+[task_executor-10] [INFO] [1797987691.775132421] [task_executor]: 
+[task_executor-10] 	task_executor lifecycle node launched. 
+[task_executor-10] 	Waiting on external lifecycle transitions to activate
+[task_executor-10] 	See https://design.ros2.org/articles/node_lifecycle.html for more information.
+[task_executor-10] [INFO] [1797987691.781603126] [task_executor_startup]: Waiting for Nav2 and the skill servers...
+[task_skill_server-9] [WARN] [1797987692.737829858] [rcl.logging_rosout]: Publisher already registered for provided node name. If this is due to multiple nodes with the same name then all logs for that logger name will go out over the existing publisher. As soon as any node with that name is destructed it will unregister the publisher, preventing any further logs for that name from being published on the rosout topic.
+[task_skill_server-9] [INFO] [1797987692.802506531] [task_skills]: 等待action服务器...
+[task_skill_server-9] [INFO] [1797987692.803305388] [task_skills]: 已连接到action服务器
+[task_skill_server-9] [INFO] [1797987692.804738572] [task_skills]: 笛卡尔空间工作范围（相对于base_link）:
+[task_skill_server-9] [INFO] [1797987692.804992318] [task_skills]:   X: [0.5168, 0.5818] m
+[task_skill_server-9] [INFO] [1797987692.805533036] [task_skills]:   Y: [-0.0601, 0.0799] m
+[task_skill_server-9] [INFO] [1797987692.805848245] [task_skills]:   Z: [0.1568, 0.7068] m
+[task_skill_server-9] [WARN] [1797987692.806265208] [rcl.logging_rosout]: Publisher already registered for provided node name. If this is due to multiple nodes with the same name then all logs for that logger name will go out over the existing publisher. As soon as any node with that name is destructed it will unregister the publisher, preventing any further logs for that name from being published on the rosout topic.
+[task_skill_server-9] [INFO] [1797987692.819753625] [task_skills]: 轨迹可视化器已初始化（Gazebo模式）
+[task_skill_server-9] [WARN] [1797987692.820059850] [rcl.logging_rosout]: Publisher already registered for provided node name. If this is due to multiple nodes with the same name then all logs for that logger name will go out over the existing publisher. As soon as any node with that name is destructed it will unregister the publisher, preventing any further logs for that name from being published on the rosout topic.
+[task_skill_server-9] [INFO] [1797987692.839113825] [task_skills]: 定点保持控制律：dob
+[task_skill_server-9] [INFO] [1797987692.874063362] [task_skills]: 标记地图在线估计已开启：地图位置作为先验
+[task_skill_server-9] [INFO] [1797987692.877061392] [task_skills]: 标记地图 ~/scr_before_ws/install/scr_arm_controller/share/scr_arm_controller/config/tag_map.yaml：3 个标记，最大间距 0.60 m，位置误差 σ = 2.0 mm
+[task_skill_server-9] [INFO] [1797987692.914316111] [task_skills]: 切割任务技能库已初始化
+[task_skill_server-9] [INFO] [1797987692.950364182] [task_skills]: 技能服务器就绪：fine_align / move_to_station / cut_station / hold_base / scan_marker / retract_arm
+[task_executor-10] [INFO] [1797987708.562367810] [task_executor]: Task executor active: /execute_slot_plan (~/scr_before_ws/install/scr_task/share/scr_task/behavior_trees/slot_plan.xml), /execute_cutting_task (~/scr_before_ws/install/scr_task/share/scr_task/behavior_trees/cutting_task.xml)
+[task_executor-10] [INFO] [1797987710.392989803] [task_executor]: Executing slot plan ~/colcon_ws/docs/experiments/execution_issues/runs/intake/before_01/plan.yaml (dry run on, compensation on, re-align after never)
+[task_executor-10] [WARN] [1797987710.417777769] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987710.479045782] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987710.529187995] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987710.821155532] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987711.940235358] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987712.227172988] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987712.589113914] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987717.607852673] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987724.897227668] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987733.097569251] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987738.049848401] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987738.542728702] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987739.497939342] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987740.653643871] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987740.666572104] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987740.668814719] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987740.920009269] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987742.171831734] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987742.327914499] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987742.590252917] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987743.197873857] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987744.261959209] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987744.267442302] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_skill_server-9] [INFO] [1797987746.741587221] [task_skills]: 
+[task_skill_server-9] ============================================================
+[task_skill_server-9] [INFO] [1797987746.742696662] [task_skills]: 步骤2: 精确定位到黄色方块正前方
+[task_skill_server-9] [INFO] [1797987746.742979563] [task_skills]: ============================================================
+[task_skill_server-9] [INFO] [1797987746.743622406] [task_skills]: 方块位置: x=8.420, y=-3.925
+[task_skill_server-9] [INFO] [1797987746.744062359] [task_skills]: 目标距离: 0.70m
+[task_skill_server-9] [INFO] [1797987746.744299917] [task_skills]: 目标位置: x=8.420, y=-3.224, yaw=-1.571 (-90.0°)
+[task_skill_server-9] [INFO] [1797987746.744556786] [task_skills]: 对位模式: visual（apriltag + 激光墙面 → EKF），目标离墙 0.700 m，容差 法向 2.0 mm / 沿墙 2.0 mm / 朝向 0.30°，零位偏置 (+0.00 mm, +0.00 mm, +0.000°)
+[task_skill_server-9] [INFO] [1797987746.744768425] [task_skills]: 机械臂移至接近位姿 joint1=-0.15 m, joint3=+0.020 m（缩回）
+[task_skill_server-9] [INFO] [1797987746.745230519] [task_skills]: 发送目标: [-0.15, 0.0, 0.02, 0.0]
+[task_skill_server-9] [INFO] [1797987749.309034400] [task_skills]: 轨迹计时: 时长 2.000 s，发送→接受 13 ms 墙钟 / 0 ms 仿真，接受→结果 2.551 s 墙钟 / 2.000 s 仿真，额外 +0.000 s 仿真 (发送 51.000，结果 53.000)
+[task_skill_server-9] [INFO] [1797987749.851118817] [task_skills]: [  0.0s] d=1.2837 m u=  -56.5 mm ψ=+13.01° σ_u=9.75 mm 标记: ok  墙面: init
+[task_skill_server-9] [INFO] [1797987754.899737935] [task_skills]: [  4.0s] d=0.7498 m u=   -5.5 mm ψ= -0.02° σ_u=0.65 mm 标记: 时间戳超出里程计历史  墙面: None
+[task_skill_server-9] [INFO] [1797987757.409950980] [task_skills]: 墙面闭环收敛：误差 法向 +0.74 mm、沿墙 +0.37 mm、朝向 +0.030°，σ = (0.36 mm, 0.58 mm, 0.047°)，用时 6.1 s
+[task_skill_server-9] [INFO] [1797987757.410243184] [task_skills]: 里程计滞后：62 个周期，超过 100 ms 的 11 个，最大 216 ms；墙面更新 35 次，历时 6.1 s
+[task_skill_server-9] [INFO] [1797987757.410453523] [task_skills]: 测量更新：墙面 接受 36 / 拒收 7，标记 接受 54 / 拒收 2
+[task_skill_server-9] [INFO] [1797987758.035843788] [task_skills]: 真值误差: 位置=2.4mm (dx=2.3, dy=-0.5), 角度=0.19°
+[task_skill_server-9] [INFO] [1797987758.036355045] [task_skills]: 墙面坐标原点 = 定位标记（停车位姿沿墙残差 +0.37 mm 已计入）
+[task_skill_server-9] [INFO] [1797987758.059561153] [task_skills]: 机械臂移至接近位姿 joint1=-0.15 m, joint3=+0.020 m（缩回）
+[task_skill_server-9] [INFO] [1797987758.068424390] [task_skills]: 发送目标: [-0.15, 0.0, 0.02, 0.0]
+[task_skill_server-9] [INFO] [1797987759.925449555] [task_skills]: 轨迹计时: 时长 1.500 s，发送→接受 2 ms 墙钟 / 0 ms 仿真，接受→结果 1.851 s 墙钟 / 1.500 s 仿真，额外 +0.000 s 仿真 (发送 60.100，结果 61.600)
+[task_executor-10] [WARN] [1797987760.018041237] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_skill_server-9] [INFO] [1797987760.583292119] [task_skills]: [  0.0s] d=0.7007 m u=   +0.4 mm ψ= +0.03° σ_u=0.58 mm 标记: 时间戳超出里程计历史  墙面: None
+[task_executor-10] [WARN] [1797987761.377903586] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987763.320076995] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987763.485482792] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987763.487526384] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987765.285411474] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987765.304171760] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_skill_server-9] [INFO] [1797987766.433953112] [task_skills]: [  4.0s] d=0.7003 m u= -229.8 mm ψ= -0.01° σ_u=0.73 mm 标记: ok  墙面: ok
+[task_executor-10] [WARN] [1797987766.805976003] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987766.895532070] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_skill_server-9] [INFO] [1797987767.140036238] [task_skills]: 墙面闭环收敛：误差 法向 -0.15 mm、沿墙 +0.83 mm、朝向 +0.041°，σ = (0.35 mm, 0.68 mm, 0.049°)，用时 4.5 s
+[task_skill_server-9] [INFO] [1797987767.165971895] [task_skills]: 里程计滞后：46 个周期，超过 100 ms 的 15 个，最大 356 ms；墙面更新 21 次，历时 4.5 s
+[task_executor-10] [WARN] [1797987767.193426990] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987767.199067443] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987767.208918582] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987767.216944093] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987767.479421514] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987767.781943789] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987767.792866688] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987767.795646565] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987768.309866133] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987768.389944741] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987768.466391481] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_skill_server-9] [INFO] [1797987768.480936840] [task_skills]: S0 残余误差（传感器）: 横向 +0.8 mm, 离墙 -0.0 mm, 朝向 +0.05°，已补偿
+[task_skill_server-9] [INFO] [1797987768.507297418] [task_skills]: 连续轨迹：4 个点，29 个结点，时长 2.86 s，起始时刻 67.750 s
+[task_executor-10] [WARN] [1797987772.376067378] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_skill_server-9] [INFO] [1797987772.441735741] [task_skills]: 轨迹计时: 时长 3.009 s，发送→接受 12 ms 墙钟 / 0 ms 仿真，接受→结果 3.922 s 墙钟 / 3.000 s 仿真，额外 -0.009 s 仿真 (发送 67.600，结果 70.600)
+[task_skill_server-9] [INFO] [1797987772.514893722] [task_skills]: 定点保持期间底盘真值最大漂移: 0.23 mm, 0.209°
+[task_executor-10] [WARN] [1797987772.518733969] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_skill_server-9] [INFO] [1797987772.527547685] [task_skills]: 机械臂移至接近位姿 joint1=-0.15 m, joint3=+0.020 m（缩回）
+[task_skill_server-9] [INFO] [1797987772.528071354] [task_skills]: 发送目标: [-0.15, 0.0, 0.02, 0.0]
+[task_executor-10] [WARN] [1797987773.329003499] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987773.479498224] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_skill_server-9] [INFO] [1797987774.692044567] [task_skills]: 轨迹计时: 时长 1.500 s，发送→接受 4 ms 墙钟 / 0 ms 仿真，接受→结果 2.159 s 墙钟 / 1.500 s 仿真，额外 +0.000 s 仿真 (发送 70.600，结果 72.100)
+[task_executor-10] [WARN] [1797987775.201110131] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_skill_server-9] [INFO] [1797987775.322657559] [task_skills]: [  0.0s] d=0.7001 m u= -229.5 mm ψ= +0.06° σ_u=0.62 mm 标记: ok  墙面: ok
+[task_executor-10] [WARN] [1797987775.702478064] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987775.883905406] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987777.634647415] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987777.992556868] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987778.276759230] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_skill_server-9] [INFO] [1797987778.347793997] [task_skills]: 墙面闭环收敛：误差 法向 +0.23 mm、沿墙 +0.11 mm、朝向 -0.003°，σ = (0.38 mm, 0.60 mm, 0.045°)，用时 2.0 s
+[task_skill_server-9] [INFO] [1797987778.348224572] [task_skills]: 里程计滞后：21 个周期，超过 100 ms 的 5 个，最大 176 ms；墙面更新 13 次，历时 2.0 s
+[task_executor-10] [WARN] [1797987778.385874226] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987778.404542257] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987778.414984200] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_skill_server-9] [INFO] [1797987779.845497276] [task_skills]: S1 残余误差（传感器）: 横向 +0.5 mm, 离墙 +0.0 mm, 朝向 +0.02°，已补偿
+[task_skill_server-9] [INFO] [1797987779.854915847] [task_skills]: 连续轨迹：4 个点，29 个结点，时长 4.26 s，起始时刻 75.750 s
+[task_executor-10] [WARN] [1797987780.222882006] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987782.162885342] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987782.294258284] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987783.103655219] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987785.682872213] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987785.972560418] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987787.013406081] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987787.092751509] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_skill_server-9] [INFO] [1797987787.135224463] [task_skills]: 轨迹计时: 时长 4.410 s，发送→接受 26 ms 墙钟 / 0 ms 仿真，接受→结果 7.252 s 墙钟 / 4.400 s 仿真，额外 -0.010 s 仿真 (发送 75.600，结果 80.000)
+[task_skill_server-9] [INFO] [1797987787.172275033] [task_skills]: 定点保持期间底盘真值最大漂移: 0.20 mm, 0.203°
+[task_executor-10] [WARN] [1797987787.177008142] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_skill_server-9] [INFO] [1797987787.197669672] [task_skills]: 机械臂移至接近位姿 joint1=-0.15 m, joint3=+0.020 m（缩回）
+[task_skill_server-9] [INFO] [1797987787.199556866] [task_skills]: 发送目标: [-0.15, 0.0, 0.02, 0.0]
+[task_executor-10] [WARN] [1797987787.267754033] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987787.821259689] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987787.998538703] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987788.047291987] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987789.578253728] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_skill_server-9] [INFO] [1797987789.654015048] [task_skills]: 轨迹计时: 时长 1.500 s，发送→接受 6 ms 墙钟 / 0 ms 仿真，接受→结果 2.448 s 墙钟 / 1.500 s 仿真，额外 +0.000 s 仿真 (发送 80.000，结果 81.500)
+[task_skill_server-9] [INFO] [1797987790.366822311] [task_skills]: [  0.0s] d=0.7000 m u= -179.6 mm ψ= +0.04° σ_u=0.58 mm 标记: ok  墙面: ok
+[task_executor-10] [WARN] [1797987790.387242197] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987790.627322980] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987792.648379523] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_skill_server-9] [INFO] [1797987794.896125239] [task_skills]: 墙面闭环收敛：误差 法向 +0.06 mm、沿墙 +0.47 mm、朝向 -0.072°，σ = (0.58 mm, 0.73 mm, 0.062°)，用时 2.9 s
+[task_skill_server-9] [INFO] [1797987794.907582914] [task_skills]: 里程计滞后：30 个周期，超过 100 ms 的 23 个，最大 776 ms；墙面更新 7 次，历时 2.9 s
+[task_executor-10] [WARN] [1797987794.941757343] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987794.948649211] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987795.210504554] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987795.218254279] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987795.427788714] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987795.698247505] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_skill_server-9] [INFO] [1797987796.251028294] [task_skills]: S2 残余误差（传感器）: 横向 -1.9 mm, 离墙 +0.2 mm, 朝向 +0.31°，已补偿
+[task_skill_server-9] [INFO] [1797987796.257696919] [task_skills]: 连续轨迹：4 个点，29 个结点，时长 4.27 s，起始时刻 86.050 s
+[task_executor-10] [WARN] [1797987797.750154237] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987797.799556387] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987797.807871468] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987798.117554881] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987798.132338610] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987798.139595418] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987798.199892033] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987798.397843730] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987798.419886979] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987799.214967630] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987800.287066533] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987800.298380410] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987800.499892094] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987800.955756027] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987801.139943147] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987801.158076744] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987801.490528297] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987802.000059391] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987802.056380078] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987802.058773033] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987802.118383993] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987802.493075343] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987802.621266541] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987803.228208721] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_skill_server-9] [INFO] [1797987803.668606894] [task_skills]: 轨迹计时: 时长 4.416 s，发送→接受 10 ms 墙钟 / 0 ms 仿真，接受→结果 7.401 s 墙钟 / 4.400 s 仿真，额外 -0.016 s 仿真 (发送 85.900，结果 90.300)
+[task_skill_server-9] [INFO] [1797987803.740708224] [task_skills]: 定点保持期间底盘真值最大漂移: 0.20 mm, 0.197°
+[task_executor-10] [WARN] [1797987803.744271928] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_skill_server-9] [INFO] [1797987803.752832910] [task_skills]: 机械臂移至接近位姿 joint1=-0.15 m, joint3=+0.020 m（缩回）
+[task_skill_server-9] [INFO] [1797987803.756582047] [task_skills]: 发送目标: [-0.15, 0.0, 0.02, 0.0]
+[task_executor-10] [WARN] [1797987805.249631279] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987805.281703285] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987805.288273973] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987805.698102466] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987805.710393299] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987805.731066452] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987805.853332858] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987805.944756191] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987806.083446539] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987806.275342303] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987806.344196531] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987806.363965639] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_skill_server-9] [INFO] [1797987806.660588297] [task_skills]: 轨迹计时: 时长 1.500 s，发送→接受 15 ms 墙钟 / 100 ms 仿真，接受→结果 2.876 s 墙钟 / 1.400 s 仿真，额外 +0.000 s 仿真 (发送 90.300，结果 91.800)
+[task_executor-10] [WARN] [1797987806.887434761] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987806.893617168] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987807.144171643] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_skill_server-9] [INFO] [1797987807.468499885] [task_skills]: [  0.0s] d=0.7002 m u=  -62.0 mm ψ= +0.19° σ_u=0.80 mm 标记: 时间戳超出里程计历史  墙面: None
+[task_executor-10] [WARN] [1797987809.493274260] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987809.498242832] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987809.505498775] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987809.521184623] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987809.526989013] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987809.545530297] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987809.591458073] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987810.695062136] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987810.699891463] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987810.709419547] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987810.718909556] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987810.879458951] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987811.389194530] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987811.397987641] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987811.581545413] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987811.586736245] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987812.015423385] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987812.018194484] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987813.525020256] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987813.527311061] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_skill_server-9] [ERROR] [1797987813.606092142] [task_skills]: 技能执行异常: RuntimeError('deque mutated during iteration')
+[task_executor-10] [WARN] [1797987813.626217633] [task_executor_execute_slot_plan_rclcpp_node]: MoveToStation aborted: RuntimeError('deque mutated during iteration')
+[task_skill_server-9] [INFO] [1797987813.665337087] [task_skills]: 机械臂移至接近位姿 joint1=0.00 m, joint3=+0.020 m（缩回）
+[task_skill_server-9] [INFO] [1797987813.669222343] [task_skills]: 发送目标: [0.0, 0.0, 0.02, 0.0]
+[task_skill_server-9] [INFO] [1797987816.800212520] [task_skills]: 轨迹计时: 时长 2.000 s，发送→接受 34 ms 墙钟 / 0 ms 仿真，接受→结果 3.096 s 墙钟 / 2.000 s 仿真，额外 +0.000 s 仿真 (发送 96.100，结果 98.100)
+[task_executor-10] [WARN] [1797987819.706888823] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_skill_server-9] [INFO] [1797987822.340596189] [task_skills]: 
+[task_skill_server-9] ============================================================
+[task_skill_server-9] [INFO] [1797987822.340983607] [task_skills]: 步骤2: 精确定位到黄色方块正前方
+[task_skill_server-9] [INFO] [1797987822.341198154] [task_skills]: ============================================================
+[task_skill_server-9] [INFO] [1797987822.344241010] [task_skills]: 方块位置: x=8.420, y=-3.925
+[task_skill_server-9] [INFO] [1797987822.344508446] [task_skills]: 目标距离: 0.70m
+[task_skill_server-9] [INFO] [1797987822.355656595] [task_skills]: 目标位置: x=8.420, y=-3.224, yaw=-1.571 (-90.0°)
+[task_skill_server-9] [INFO] [1797987822.361220197] [task_skills]: 对位模式: visual（apriltag + 激光墙面 → EKF），目标离墙 0.700 m，容差 法向 2.0 mm / 沿墙 2.0 mm / 朝向 0.30°，零位偏置 (+0.00 mm, +0.00 mm, +0.000°)
+[task_skill_server-9] [INFO] [1797987822.361556797] [task_skills]: 机械臂移至接近位姿 joint1=-0.15 m, joint3=+0.020 m（缩回）
+[task_skill_server-9] [INFO] [1797987822.370242889] [task_skills]: 发送目标: [-0.15, 0.0, 0.02, 0.0]
+[task_executor-10] [WARN] [1797987822.386434127] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987822.720179770] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987822.726712984] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_skill_server-9] [INFO] [1797987825.289515065] [task_skills]: 轨迹计时: 时长 2.000 s，发送→接受 14 ms 墙钟 / 0 ms 仿真，接受→结果 2.892 s 墙钟 / 2.000 s 仿真，额外 +0.000 s 仿真 (发送 101.900，结果 103.900)
+[task_skill_server-9] [INFO] [1797987825.914171859] [task_skills]: [  0.0s] d=1.0235 m u=  -88.0 mm ψ= +1.64° σ_u=9.61 mm 标记: ok  墙面: init
+[task_executor-10] [WARN] [1797987827.388210314] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987827.395978655] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987828.656968766] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987828.707002985] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987831.096221626] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987831.188205271] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987831.326888533] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_skill_server-9] [INFO] [1797987831.509447670] [task_skills]: [  4.0s] d=0.7002 m u=   -0.4 mm ψ= -0.02° σ_u=0.67 mm 标记: 时间戳超出里程计历史  墙面: None
+[task_skill_server-9] [INFO] [1797987832.842541068] [task_skills]: 墙面闭环收敛：误差 法向 +0.13 mm、沿墙 +0.03 mm、朝向 +0.001°，σ = (0.49 mm, 0.71 mm, 0.060°)，用时 4.9 s
+[task_skill_server-9] [INFO] [1797987832.846622645] [task_skills]: 里程计滞后：50 个周期，超过 100 ms 的 24 个，最大 396 ms；墙面更新 20 次，历时 4.9 s
+[task_skill_server-9] [INFO] [1797987832.846972805] [task_skills]: 测量更新：墙面 接受 20 / 拒收 3，标记 接受 22 / 拒收 0
+[task_skill_server-9] [INFO] [1797987833.579629558] [task_skills]: 真值误差: 位置=0.9mm (dx=-0.9, dy=-0.1), 角度=0.07°
+[task_skill_server-9] [INFO] [1797987833.596811215] [task_skills]: 墙面坐标原点 = 定位标记（停车位姿沿墙残差 +0.03 mm 已计入）
+[task_skill_server-9] [INFO] [1797987833.615780796] [task_skills]: 机械臂移至接近位姿 joint1=-0.15 m, joint3=+0.020 m（缩回）
+[task_skill_server-9] [INFO] [1797987833.629222471] [task_skills]: 发送目标: [-0.15, 0.0, 0.02, 0.0]
+[task_executor-10] [WARN] [1797987834.279730875] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987835.418793170] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_skill_server-9] [INFO] [1797987835.840108845] [task_skills]: 轨迹计时: 时长 1.500 s，发送→接受 8 ms 墙钟 / 0 ms 仿真，接受→结果 2.200 s 墙钟 / 1.500 s 仿真，额外 +0.000 s 仿真 (发送 109.800，结果 111.300)
+[task_executor-10] [WARN] [1797987835.907341253] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987835.921857683] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_skill_server-9] [INFO] [1797987836.538047699] [task_skills]: [  0.0s] d=0.6998 m u=   +0.1 mm ψ= +0.00° σ_u=0.71 mm 标记: 时间戳超出里程计历史  墙面: None
+[task_executor-10] [WARN] [1797987839.195663886] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987839.885875078] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987840.357788483] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_skill_server-9] [INFO] [1797987842.296378966] [task_skills]: [  4.0s] d=0.7001 m u=  +59.1 mm ψ= +0.00° σ_u=0.75 mm 标记: 时间戳超出里程计历史  墙面: None
+[task_skill_server-9] [INFO] [1797987842.952135912] [task_skills]: 墙面闭环收敛：误差 法向 -0.18 mm、沿墙 +0.72 mm、朝向 -0.052°，σ = (0.48 mm, 0.74 mm, 0.061°)，用时 4.5 s
+[task_skill_server-9] [INFO] [1797987842.966200192] [task_skills]: 里程计滞后：46 个周期，超过 100 ms 的 36 个，最大 876 ms；墙面更新 9 次，历时 4.5 s
+[task_executor-10] [WARN] [1797987842.996275100] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_skill_server-9] [INFO] [1797987844.314913076] [task_skills]: S3 残余误差（传感器）: 横向 +1.1 mm, 离墙 -0.6 mm, 朝向 -0.01°，已补偿
+[task_skill_server-9] [INFO] [1797987844.341249082] [task_skills]: 连续轨迹：4 个点，29 个结点，时长 4.24 s，起始时刻 117.450 s
+[task_executor-10] [WARN] [1797987844.527294621] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987844.896134447] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987844.907574138] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987845.046645287] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987845.302872848] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987845.306538524] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987845.408099496] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987845.436123975] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987847.429174445] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987847.587621593] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987849.285682193] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987850.126438065] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987850.586568872] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987850.887691688] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_skill_server-9] [INFO] [1797987851.008700298] [task_skills]: 轨迹计时: 时长 4.394 s，发送→接受 10 ms 墙钟 / 0 ms 仿真，接受→结果 6.656 s 墙钟 / 4.400 s 仿真，额外 +0.006 s 仿真 (发送 117.300，结果 121.700)
+[task_skill_server-9] [INFO] [1797987851.096945572] [task_skills]: 定点保持期间底盘真值最大漂移: 0.21 mm, 0.211°
+[task_executor-10] [WARN] [1797987851.110960605] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_skill_server-9] [INFO] [1797987851.124105268] [task_skills]: 机械臂移至接近位姿 joint1=0.00 m, joint3=+0.020 m（缩回）
+[task_skill_server-9] [INFO] [1797987851.124574915] [task_skills]: 发送目标: [0.0, 0.0, 0.02, 0.0]
+[task_executor-10] [WARN] [1797987851.175838732] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987851.186966881] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987852.923697567] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987853.146667366] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987853.152107651] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987853.162093420] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987853.205691203] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987853.245724857] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987853.403490754] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987853.524608627] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_executor-10] [WARN] [1797987853.902940579] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_skill_server-9] [INFO] [1797987854.533693687] [task_skills]: 轨迹计时: 时长 2.000 s，发送→接受 9 ms 墙钟 / 0 ms 仿真，接受→结果 3.400 s 墙钟 / 2.000 s 仿真，额外 +0.000 s 仿真 (发送 121.700，结果 123.700)
+[task_executor-10] [INFO] [1797987855.214350059] [task_executor]: Slot plan finished: success, 4 stations, 100.0 s
+[task_executor-10] [INFO] [1797987855.221153168] [task_executor]: Goal succeeded
