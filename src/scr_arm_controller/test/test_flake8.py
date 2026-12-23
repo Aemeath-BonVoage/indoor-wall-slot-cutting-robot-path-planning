@@ -12,14 +12,21 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-from ament_flake8.main import main_with_errors
+import subprocess
+import sys
+
 import pytest
 
 
 @pytest.mark.flake8
 @pytest.mark.linter
 def test_flake8():
-    rc, errors = main_with_errors(argv=[])
-    assert rc == 0, \
-        'Found %d code style errors / warnings:\n' % len(errors) + \
-        '\n'.join(errors)
+    """
+    在单独的解释器中检查代码风格.
+
+    flake8 用 fork 出的子进程并行检查。本进程里可能还有前面测试留下的 ROS 对象与通信线程，线程
+    不随 fork 复制，子进程回收这些对象时会崩溃，主进程则一直等待。
+    """
+    run = subprocess.run([sys.executable, '-m', 'ament_flake8.main'],
+                         capture_output=True, text=True)
+    assert run.returncode == 0, run.stdout + run.stderr

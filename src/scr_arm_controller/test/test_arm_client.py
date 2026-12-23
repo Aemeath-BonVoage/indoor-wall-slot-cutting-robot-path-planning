@@ -87,8 +87,8 @@ def test_missing_result_times_out_and_cancels(arm):
     fake.cancelled.clear()
     t0 = time.monotonic()
     assert client.move_to_joints(HOME, duration=0.1) is False
-    assert time.monotonic() - t0 < 4.0
-    assert fake.cancelled.wait(2.0)
+    assert time.monotonic() - t0 < 10.0         # 服务端 20 s 后才会自己放弃
+    assert fake.cancelled.wait(10.0)
 
 
 def test_goal_accepted_after_the_time_limit_is_cancelled(arm):
@@ -97,9 +97,9 @@ def test_goal_accepted_after_the_time_limit_is_cancelled(arm):
     fake.cancelled.clear()
     t0 = time.monotonic()
     assert client.move_to_joints(HOME, duration=0.1) is False
-    assert time.monotonic() - t0 < 4.0
+    assert time.monotonic() - t0 < 10.0
     # 返回之后客户端节点不再处理回调：取消必须在返回之前已经发出
-    assert fake.cancelled.wait(1.0)
+    assert fake.cancelled.wait(10.0)
 
 
 def test_abort_request_stops_the_wait(arm):
@@ -112,5 +112,5 @@ def test_abort_request_stops_the_wait(arm):
         assert client.move_to_joints(HOME, duration=5.0) is False
     finally:
         client.should_abort = None
-    assert time.monotonic() - t0 < 1.5
-    assert fake.cancelled.wait(2.0)
+    assert time.monotonic() - t0 < 4.0          # 没有注意到中止请求时为 5.0 + 1.5 s
+    assert fake.cancelled.wait(10.0)

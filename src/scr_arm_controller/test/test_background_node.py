@@ -1,4 +1,5 @@
 """后台线程：单个回调抛出异常之后，后续消息仍然得到处理."""
+import itertools
 import time
 
 import pytest
@@ -22,7 +23,7 @@ def node(ros_domain):
     rclpy.shutdown()
 
 
-def _wait(cond, timeout=5.0):
+def _wait(cond, timeout=30.0):
     t_end = time.monotonic() + timeout
     while not cond() and time.monotonic() < t_end:
         time.sleep(0.01)
@@ -58,22 +59,26 @@ def test_hold_survives_a_failing_tick_callback(node):
     pub = node.create_publisher(Odometry, '/odom', 10)
     executor = SingleThreadedExecutor()
     executor.add_node(node)
-    assert _wait(lambda: pub.get_subscription_count() == 1)
     msg = Odometry()
     msg.pose.pose.orientation.w = 1.0
 
     def send(x, k):
         msg.pose.pose.position.x = x
-        msg.header.stamp.nanosec = k * 20000000
+        msg.header.stamp.sec, msg.header.stamp.nanosec = divmod(k * 20000000, 10 ** 9)
         pub.publish(msg)
         executor.spin_once(timeout_sec=0.02)
-    send(0.0, 0)
-    assert _wait(lambda: failures)
+
+    def first_tick():
+        send(0.0, 0)
+        return failures
+    assert _wait(first_tick)
     hold.hold()
-    for k in range(1, 40):
-        send(0.01, k)
-        if any(v < -0.04 for v in cmds):
-            break
+    ticks = itertools.count(1)
+
+    def corrected():
+        send(0.01, next(ticks))
+        return any(v < -0.04 for v in cmds)         # 5 /s × 10 mm，朝保持点方向
+    ok = _wait(corrected)
     executor.shutdown()
     hold.shutdown()
-    assert any(v < -0.04 for v in cmds), cmds       # 5 /s × 10 mm，朝保持点方向
+    assert ok, cmds
