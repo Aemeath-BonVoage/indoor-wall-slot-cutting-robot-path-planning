@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 六面新墙的整墙执行（空切、全部默认配置），每面 2 次，逐个串行。
 # 用法：source install/setup.bash && bash run_walls.sh [1 | 2 | covered]
-#   1、2：第几轮，不写则依次跑两轮。打滑种子事先定为 31–42，与此前所有运行用过的种子不同；
+#   1、2：第几轮，不写则依次跑两轮。打滑种子事先定为 31–42，其中 31–40 此前没有用过；
 #   covered：标记铺满作业范围（tags_covered.yaml，六个标记），其余与第一轮相同，种子也相同。
 # 结果在 runs/<墙面>_s<种子>/、runs_covered/<墙面>_s<种子>/；已有 summary.yaml 的运行跳过。
 set -u

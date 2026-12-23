@@ -4,6 +4,7 @@
 
   python3 check.py        # 读取 runs/*/ 与 runs_covered/*/，写 runs_summary.csv、covered_summary.csv、
                           # stations_summary.csv、fig_other_walls.{png,pdf}、fig_tag_distance.{png,pdf}
+  python3 check.py --conflicts   # 增加的三个标记与六份规划的槽线是否冲突（重新规划以取得槽线，约 1 min）
 
 判据取自 predict.py（运行前定下）：
   耗时    各站耗时之和与预测相差不超过 2 %；
@@ -20,6 +21,8 @@ runs_covered/ 是标记铺满作业范围（tags_covered.yaml）时同样六面�
 预测取自 far_stations.csv 的 covered 行。
 """
 import csv
+import gzip
+import math
 import os
 import statistics
 import sys
@@ -40,7 +43,8 @@ SAME_VERSION = ('clock100_wall_s41', 'clock100_wall_s42')      # 在 execution_i
 LEVER = 0.69                  # m，空切时刀尖在底盘中心前方的距离（站距 0.70 − 间隙 0.01）
 TAGS = {'runs': (1.505, 2.105, 2.705), 'runs_covered': (0.905, 1.505, 2.105, 2.705, 3.305, 3.905)}
 TOL = 3.0                     # mm，槽线覆盖率的容差
-NEAR = 0.35                   # m，离标记不超过这个距离时，到站处能看到它
+NEAR = 0.35                   # m，分组用的距离：到站处能看到标记的范围（左 0.38、右 0.44 m）以内，留有余量
+SEEN = 1e-3                   # m，到站时自上次标记更新以来的行程小于它，算作到站处看得到标记
 FIELDS = ('wall', 'seed', 'stations', 'stations_done', 'predicted_s', 'measured_s',
           'time_error_pct', 'time_ok', 'time_error_same_version_pct', 'est_max_mm', 'band_p5_mm',
           'band_p95_mm', 'est_ok', 'stations_in_95', 'arrival_max_mm', 'tip_max_mm',
@@ -120,6 +124,7 @@ def station_rows(root):
             out.append(dict(root=root, wall=wall, seed=int(seed), station=int(r['station']),
                             u_c=round(u, 4),
                             tag_distance_m=round(min(abs(u - t) for t in TAGS[root]), 3),
+                            tag_seen=int(float(r['since_fix_m']) < SEEN),
                             tip_mm=round(float(tip), 2), estimate_mm=round(-float(est), 2)))
     return out
 
@@ -146,6 +151,94 @@ def covered_rows(stations, three_tags, n_stations):
                 three_tags_tip_max_mm=b.get('tip_max_mm', ''),
                 three_tags_coverage=b.get('coverage', '')))
     return out
+
+
+def print_groups(stations):
+    """刀尖沿墙误差按到标记的距离、按到站时是否看得到标记分组；每面墙不超过容差的比例与离线预测."""
+    groups = ((f'离最近标记不超过 {NEAR} m', lambda r: r['tag_distance_m'] <= NEAR),
+              (f'离最近标记超过 {NEAR} m', lambda r: r['tag_distance_m'] > NEAR),
+              ('到站时看得到标记', lambda r: r['tag_seen']),
+              ('到站时看不到标记', lambda r: not r['tag_seen']))
+    for root in TAGS:
+        for name, inside in groups:
+            e = [abs(r['tip_mm']) for r in stations if r['root'] == root and inside(r)]
+            if e:
+                print(f'{root} {name}：{len(e)} 站，刀尖误差中位数 {statistics.median(e):.2f}、最大 '
+                      f'{max(e):.2f} mm，超过 {TOL:g} mm 的 {sum(x > TOL for x in e)} 站')
+    pred = {r['wall']: float(r['within_3mm_pct']) for r in rows_of(
+        os.path.join(HERE, 'far_stations.csv')) if r['config'] == 'default'}
+    expected, over = 0.0, 0
+    for wall in ROLES:
+        e = [abs(r['tip_mm']) for r in stations if r['root'] == 'runs' and r['wall'] == wall]
+        n = sum(x > TOL for x in e)
+        print(f'{wall}：{len(e)} 站中不超过 {TOL:g} mm 的占 {100.0 * (1 - n / len(e)):.0f} %，'
+              f'离线预测 {pred[wall]:.0f} %')
+        expected, over = expected + len(e) * (1 - pred[wall] / 100.0), over + n
+    print(f'三个标记时超过 {TOL:g} mm 的共 {over} 站，离线预测 {expected:.0f} 站')
+
+
+def print_pairs(stations):
+    """标记铺满前后同一面墙、同一种子、同一站的刀尖误差之差（mm），只看原来就在标记附近的站."""
+    before = {(r['wall'], r['seed'], r['station']): r for r in stations if r['root'] == 'runs'}
+    e = [abs(abs(r['tip_mm']) - abs(b['tip_mm'])) for r in stations if r['root'] == 'runs_covered'
+         for b in [before[r['wall'], r['seed'], r['station']]] if b['tag_distance_m'] <= NEAR]
+    if e:
+        print(f'原来的三个标记 {NEAR} m 以内的 {len(e)} 站，铺满前后刀尖误差之差：中位数 '
+              f'{statistics.median(e):.2f}、最大 {max(e):.2f} mm')
+
+
+def print_directions(stations):
+    """槽线覆盖率按槽的方向、按本站刀尖误差是否超过容差拆开（取样与容差同执行器：5 mm、3 mm）."""
+    for root in TAGS:
+        n = {}
+        for r in stations:
+            if r['root'] != root:
+                continue
+            d = os.path.join(HERE, root, f'{r["wall"]}_s{r["seed"]}')
+            for vertical, seen, length in piece_coverage(d, r['station']):
+                key = ('竖槽' if vertical else '横槽',
+                       f'本站刀尖误差{"超过" if abs(r["tip_mm"]) > TOL else "不超过"} {TOL:g} mm')
+                a = n.setdefault(key, [0, 0, 0.0])
+                a[0], a[1], a[2] = a[0] + seen.sum(), a[1] + len(seen), a[2] + length
+        for key in sorted(n):
+            print(f'{root} {key[0]}，{key[1]}：{n[key][2]:.2f} m，切到 {n[key][0]} / {n[key][1]} 点')
+
+
+def piece_coverage(d, station, cache={}):
+    """一次运行中一站的各段槽 → [(是否竖直, 各取样点是否切到, 长度 m), ...]."""
+    if d not in cache:
+        with open(os.path.join(d, 'slot_plan.yaml'), encoding='utf-8') as f:
+            plan = yaml.safe_load(f)
+        with gzip.open(os.path.join(d, 'tool_trace.csv.gz'), 'rt', encoding='utf-8') as f:
+            tip = np.array([(float(r['u']), float(r['v'])) for r in csv.DictReader(f)
+                            if r['phase'] == 'cut' and int(r['station']) >= 0])
+        cache[d] = {s['index']: s['pieces'] for s in plan['stations']}, tip
+    pieces, tip = cache[d]
+    out = []
+    for piece in pieces[station]:
+        for (ua, va), (ub, vb) in zip(piece, piece[1:]):
+            length = math.hypot(ub - ua, vb - va)
+            n = max(1, math.ceil(length / 0.005)) + 1
+            q = np.column_stack((np.linspace(ua, ub, n), np.linspace(va, vb, n)))
+            near = np.hypot(*(q[:, None, :] - tip[None, :, :]).transpose(2, 0, 1)).min(axis=1)
+            out.append((abs(vb - va) > abs(ub - ua), near < 1e-3 * TOL, length))
+    return out
+
+
+def tag_conflicts():
+    """把铺满作业范围时增加的标记作为障碍加入墙面，检查原来的槽线是否冲突."""
+    import select_walls as sw
+    planner, robot = sw.OrientedAStar(), sw.sp.RobotModel()
+    tm = sw.sp.TimeModel.preset(sw.TIME_MODEL)
+    for name in ROLES:
+        with open(os.path.join(HERE, 'walls', f'{name}.yaml'), encoding='utf-8') as f:
+            scene, wall = sw.sp.scene_from_config(yaml.safe_load(f))
+        slots, _ = sw.tp.joint_routes(scene, wall, robot, planner, tm, sw.MARKER_U, stats={})
+        scene.obstacles = list(scene.obstacles) + [
+            sw.wr.Rect(round(100 * u) - 6, 64, 12, 12, 'box', f'AprilTag u = {u}')
+            for u in TAGS['runs_covered'] if u not in TAGS['runs']]
+        bad = {k: v for k, v in sw.tp.plan_violations(scene, slots, robot).items() if v}
+        print(f'{name}：{bad or "没有冲突"}', flush=True)
 
 
 def tag_figure(stations, out):
@@ -212,6 +305,8 @@ def figure(rows, pred, out):
 
 
 def main():
+    if '--conflicts' in sys.argv[1:]:
+        return tag_conflicts()
     pred = {r['name']: r for r in rows_of(os.path.join(HERE, 'predictions.csv'))}
     bands = {}
     for r in rows_of(os.path.join(HERE, 'predictions_stations.csv')):
@@ -235,14 +330,9 @@ def main():
     stations = [r for root in TAGS if os.path.isdir(os.path.join(HERE, root))
                 for r in station_rows(root)]
     write('stations_summary.csv', stations, stations[0].keys())
-    for root in TAGS:
-        for near in (True, False):
-            e = [abs(r['tip_mm']) for r in stations
-                 if r['root'] == root and (r['tag_distance_m'] <= NEAR) == near]
-            if e:
-                print(f'{root} 离最近标记{"不超过" if near else "超过"} {NEAR} m：{len(e)} 站，刀尖误差中位数 '
-                      f'{statistics.median(e):.2f}、最大 {max(e):.2f} mm，超过 {TOL:g} mm 的 '
-                      f'{sum(x > TOL for x in e)} 站')
+    print_groups(stations)
+    print_pairs(stations)
+    print_directions(stations)
     covered = covered_rows([r for r in stations if r['root'] == 'runs_covered'], rows,
                            {w: int(pred[w]['stations']) for w in ROLES})
     if covered:

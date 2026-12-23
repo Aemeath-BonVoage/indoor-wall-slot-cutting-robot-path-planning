@@ -1,0 +1,300 @@
+status: success
+frame_id: map
+wall:
+  left_end:
+  - 9.925
+  - -3.925
+  right_end:
+  - 5.075
+  - -3.925
+  length: 4.85
+  load_bearing: true
+slot_spec:
+  depth: 0.035
+  width: 0.035
+  bend_radius: 0.12
+routes: joint
+slots:
+- label: 已有插座→电视柜插座
+  status: success
+  circuit: strong
+  planner:
+    turns: 0
+    cost: 35.57142857142858
+    expansions: 6
+    time_ms: 0.025615
+  length: 0.25
+  cut_path:
+  - - 1.655
+    - 0.305
+  - - 1.655
+    - 0.555
+  conduit_display:
+  - - 1.655
+    - 0.305
+  - - 1.655
+    - 0.555
+- label: 已有插座→床头插座
+  status: success
+  circuit: strong
+  planner:
+    turns: 0
+    cost: 53.626984126984134
+    expansions: 18
+    time_ms: 0.022225
+  length: 0.38
+  cut_path:
+  - - 0.835
+    - 0.305
+  - - 0.835
+    - 0.685
+  conduit_display:
+  - - 0.835
+    - 0.305
+  - - 0.835
+    - 0.685
+- label: 已有插座→电视柜插座
+  status: success
+  circuit: strong
+  planner:
+    turns: 0
+    cost: 35.57142857142858
+    expansions: 6
+    time_ms: 0.123183
+  length: 0.25
+  cut_path:
+  - - 3.125
+    - 0.305
+  - - 3.125
+    - 0.555
+  conduit_display:
+  - - 3.125
+    - 0.305
+  - - 3.125
+    - 0.555
+- label: 已有弱电口→电视柜弱电口
+  status: success
+  circuit: weak
+  planner:
+    turns: 0
+    cost: 35.57142857142858
+    expansions: 6
+    time_ms: 0.019332
+  length: 0.25
+  cut_path:
+  - - 4.095
+    - 0.305
+  - - 4.095
+    - 0.555
+  conduit_display:
+  - - 4.095
+    - 0.305
+  - - 4.095
+    - 0.555
+length: 1.13
+unreachable_length: 0.0
+unreachable: []
+partition: dp
+order: sweep
+start_u: 1.505
+prediction:
+  stations: 4
+  points: 16
+  travel_m: 3.7402
+  t_move: 55.2
+  t_cut: 30.6
+  t_total: 85.8
+robot:
+  standoff: 0.7
+  reach_band:
+  - 0.2693
+  - 0.7993
+  window_width: 0.12
+  x_cut: 0.5756
+  x_retract: 0.52
+  tool_offset: 0.1594
+stations:
+- index: 0
+  u_c: 0.9048
+  window:
+  - 0.835
+  - 0.835
+  pose:
+    x: 9.0202
+    y: -3.225
+    yaw: -1.5708
+  cut_length: 0.38
+  pieces:
+  - - - 0.835
+      - 0.305
+    - - 0.835
+      - 0.685
+  points:
+  - x: 0.52
+    y: 0.06985
+    z: 0.2025
+    rotation: 0.0
+  - x: 0.5756
+    y: 0.06985
+    z: 0.2025
+    rotation: 0.0
+  - x: 0.5756
+    y: 0.06985
+    z: 0.5825
+    rotation: 0.0
+  - x: 0.52
+    y: 0.06985
+    z: 0.5825
+    rotation: 0.0
+  motion:
+    duration: 2.0
+    return_home: false
+- index: 1
+  u_c: 1.6049
+  window:
+  - 1.655
+  - 1.655
+  pose:
+    x: 8.3201
+    y: -3.225
+    yaw: -1.5708
+  cut_length: 0.25
+  pieces:
+  - - - 1.655
+      - 0.305
+    - - 1.655
+      - 0.555
+  points:
+  - x: 0.52
+    y: -0.05015
+    z: 0.2025
+    rotation: 0.0
+  - x: 0.5756
+    y: -0.05015
+    z: 0.2025
+    rotation: 0.0
+  - x: 0.5756
+    y: -0.05015
+    z: 0.4525
+    rotation: 0.0
+  - x: 0.52
+    y: -0.05015
+    z: 0.4525
+    rotation: 0.0
+  motion:
+    duration: 2.0
+    return_home: false
+- index: 2
+  u_c: 3.0749
+  window:
+  - 3.125
+  - 3.125
+  pose:
+    x: 6.8501
+    y: -3.225
+    yaw: -1.5708
+  cut_length: 0.25
+  pieces:
+  - - - 3.125
+      - 0.305
+    - - 3.125
+      - 0.555
+  points:
+  - x: 0.52
+    y: -0.05015
+    z: 0.2025
+    rotation: 0.0
+  - x: 0.5756
+    y: -0.05015
+    z: 0.2025
+    rotation: 0.0
+  - x: 0.5756
+    y: -0.05015
+    z: 0.4525
+    rotation: 0.0
+  - x: 0.52
+    y: -0.05015
+    z: 0.4525
+    rotation: 0.0
+  motion:
+    duration: 2.0
+    return_home: false
+- index: 3
+  u_c: 4.0449
+  window:
+  - 4.095
+  - 4.095
+  pose:
+    x: 5.8801
+    y: -3.225
+    yaw: -1.5708
+  cut_length: 0.25
+  pieces:
+  - - - 4.095
+      - 0.305
+    - - 4.095
+      - 0.555
+  points:
+  - x: 0.52
+    y: -0.05015
+    z: 0.2025
+    rotation: 0.0
+  - x: 0.5756
+    y: -0.05015
+    z: 0.2025
+    rotation: 0.0
+  - x: 0.5756
+    y: -0.05015
+    z: 0.4525
+    rotation: 0.0
+  - x: 0.52
+    y: -0.05015
+    z: 0.4525
+    rotation: 0.0
+  motion:
+    duration: 2.0
+    return_home: false
+obstacles:
+- kind: box
+  label: 配电箱
+  u: 2.29
+  v: 1.75
+  w: 0.35
+  h: 0.3
+- kind: box
+  label: 接线盒
+  u: 2.55
+  v: 2.26
+  w: 0.09
+  h: 0.09
+- kind: box
+  label: 接线盒
+  u: 1.9
+  v: 2.46
+  w: 0.09
+  h: 0.09
+- kind: box
+  label: 黄色定位标记
+  u: 1.48
+  v: 0.57
+  w: 0.05
+  h: 0.05
+- kind: box
+  label: AprilTag 0
+  u: 1.44
+  v: 0.64
+  w: 0.12
+  h: 0.12
+- kind: box
+  label: AprilTag 2
+  u: 2.04
+  v: 0.64
+  w: 0.12
+  h: 0.12
+- kind: box
+  label: AprilTag 4
+  u: 2.64
+  v: 0.64
+  w: 0.12
+  h: 0.12
+marker_u: 1.505

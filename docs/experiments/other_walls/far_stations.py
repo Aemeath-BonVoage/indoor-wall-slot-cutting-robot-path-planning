@@ -12,7 +12,8 @@
            default。增加的标记同样是规划的障碍，这里没有重新规划槽线与停靠站。
 每次试验取各站的最大值：沿墙估计误差 |û − u|，以及补偿后的刀尖沿墙误差 |−(û − u) + 0.69 (ψ̂ − ψ)|
 （ψ 逆时针为正，刀尖在底盘中心前方 0.69 m；不含机械臂误差）。within_3mm_pct 为刀尖误差不超过 3 mm
-的停靠站所占比例（3 mm 即槽线覆盖率的容差）。
+的停靠站所占比例（3 mm 即槽线覆盖率的容差）。另外打印默认配置下每面墙 2 次、共 12 次运行中误差超过
+3 mm 的停靠站总数的分布（从各墙的试验中随机取 2 次，重复 20000 次），与实测的站数对照。
 """
 import argparse
 import csv
@@ -68,10 +69,11 @@ def main():
         for role, e in pool.imap(trial, [(r, k) for r in pr.ROLES for k in range(args.n)],
                                  chunksize=5):
             data[role].append(e)
-    rows = []
+    rows, rng, total = [], np.random.default_rng(0), 0
     for role, e in data.items():
         e = np.abs(np.array(e))                              # 试验 × 配置 × 量 × 站
         m = e.max(axis=3)
+        total = total + rng.choice((e[:, 0, 1] > 3.0).sum(axis=1), (20000, 2)).sum(axis=1)
         for i, config in enumerate(CONFIGS):
             est, tip = m[:, i, 0], m[:, i, 1]
             rows.append(dict(
@@ -83,6 +85,9 @@ def main():
                 better_than_default_pct='' if i == 0 else round(
                     100.0 * (tip < m[:, 0, 1]).mean())))
             print('  '.join(f'{k}={v}' for k, v in rows[-1].items()), flush=True)
+    print(f'default，12 次运行中刀尖误差超过 3 mm 的停靠站：平均 {total.mean():.1f}，5–95 % 区间 '
+          f'{np.percentile(total, 5):.0f}–{np.percentile(total, 95):.0f}，'
+          f'不少于 25 站的概率 {(total >= 25).mean():.3f}')
     with open(os.path.join(HERE, 'far_stations.csv'), 'w', newline='') as f:
         w = csv.DictWriter(f, fieldnames=FIELDS)
         w.writeheader()
