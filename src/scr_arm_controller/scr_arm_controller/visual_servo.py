@@ -54,8 +54,41 @@ def dominant_line(pts, tol, step=4, min_base=0.1):
     return inliers[int(np.argmax(inliers.sum(axis=1)))]
 
 
+def points_ahead(ranges, angle_min, angle_increment, half_fov, max_range):
+    """正前方 ±half_fov 内的有效光束 → (掩码, 激光系中的点 N×2)."""
+    r = np.asarray(ranges, dtype=float)
+    a = angle_min + angle_increment * np.arange(len(r))
+    a = np.arctan2(np.sin(a), np.cos(a))
+    keep = np.isfinite(r) & (r > 0.05) & (r < max_range) & (np.abs(a) <= half_fov)
+    return keep, np.stack([r[keep] * np.cos(a[keep]), r[keep] * np.sin(a[keep])], axis=1)
+
+
+def plane_beams(scans, angle_min, angle_increment, half_fov=math.radians(35.0),
+                max_range=4.0, min_points=10, tol=0.012, margin=2):
+    """
+    静止时的几帧激光平均之后，落在主平面（点数最多的一个面）上的光束 → 掩码；太少时为 None.
+
+    用于比较同一位置附近先后几次的墙面拟合：光束固定，拟合的偏差就不变，相减时抵消；逐帧挑选
+    内点则会在两个面之间跳动。退进不到 5 cm 的门扇不一定能与墙面分开，这时同样只有不变的偏差。
+    面的边缘再去掉 margin 条光束，底盘小幅移动之后，留下的光束仍落在原来的面上。
+    """
+    keep, pts = points_ahead(np.mean(np.asarray(scans, dtype=float), axis=0),
+                             angle_min, angle_increment, half_fov, max_range)
+    if keep.sum() < min_points:
+        return None
+    on = np.zeros(len(keep))
+    on[np.flatnonzero(keep)[dominant_line(pts, tol)]] = 1.0
+    beams = np.convolve(on, np.ones(2 * margin + 1), 'same') > 2 * margin + 0.5
+    return beams if beams.sum() >= min_points else None
+
+
+# 视场内只有一个平面时，fit_wall 的 corr（多帧平均）低于此值
+SINGLE_PLANE_CORR = 0.15
+
+
 def fit_wall(ranges, angle_min, angle_increment, half_fov=math.radians(35.0),
-             max_range=4.0, min_points=10, inlier_tol=0.03, iterations=3, split_rms=0.015):
+             max_range=4.0, min_points=10, inlier_tol=0.03, iterations=3, split_rms=0.015,
+             beams=None):
     """
     在雷达正前方 ±half_fov 内拟合墙面直线.
 
@@ -63,19 +96,18 @@ def fit_wall(ranges, angle_min, angle_increment, half_fov=math.radians(35.0),
     采用总体最小二乘 + 迭代剔除离群点。全部点的拟合残差超过 split_rms（米，约为测距噪声的
     1.5 倍）时视场内有不止一个面（门洞边缘、退进墙面的门扇、墙角），先选出内点最多的一个面
     再拟合。只退进几厘米的面与测距噪声难以分开，门边 0.3 m 以内的拟合仍会偏几毫米、1–2°。
+    beams：只用这些光束（掩码，见 plane_beams）；缺省为视场内的全部光束。
 
     返回 dict(yaw_error, distance, normal, inliers, rms, corr, cov)，失败返回 None。
     yaw_error：机器人需要转过的角度（逆时针为正），使 x 轴正对墙面法向。
     corr：视场内全部点的残差在相邻光束之间的相关系数。只有一个平面时残差是测距噪声，约为 0
     （标准差 1/√点数），有第二个面（哪怕只差 2–3 cm）时明显大于 0；不依赖噪声的大小。
     """
-    r = np.asarray(ranges, dtype=float)
-    a = angle_min + angle_increment * np.arange(len(r))
-    a = np.arctan2(np.sin(a), np.cos(a))
-    keep = np.isfinite(r) & (r > 0.05) & (r < max_range) & (np.abs(a) <= half_fov)
-    if keep.sum() < min_points:
+    keep, pts = points_ahead(ranges, angle_min, angle_increment, half_fov, max_range)
+    if beams is not None:
+        pts = pts[beams[keep]]
+    if len(pts) < min_points:
         return None
-    pts = np.stack([r[keep] * np.cos(a[keep]), r[keep] * np.sin(a[keep])], axis=1)
 
     mask = np.ones(len(pts), dtype=bool)
     if np.linalg.svd(pts - pts.mean(axis=0), compute_uv=False)[-1] > split_rms * len(pts) ** 0.5:

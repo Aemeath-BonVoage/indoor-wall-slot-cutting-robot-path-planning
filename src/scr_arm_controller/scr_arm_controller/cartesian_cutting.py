@@ -207,30 +207,29 @@ class CartesianCuttingController(Node):
                 return 'timeout'
         return 'done' if future.done() else 'aborted'
 
-    def _execute_goal(self, goal_msg, duration, marks, on_accept=None, should_abort=None):
+    def _execute_goal(self, goal_msg, duration, marks, should_abort=None):
         """
         发送一个轨迹目标并等到结束 → (结局, error_code).
 
         结局：'done'（控制器报告成功）/ 'rejected' / 'failed'（控制器报告失败）/
         'aborted'（should_abort() 为真，目标已请求取消）/ 'timeout'。
         等待接受与等待结果都有时限（RESULT_MARGIN）：动作的响应偶尔晚到约 3 s，时限取在它
-        之上；真正丢失的响应不会让技能一直等下去。
+        之上；真正丢失的响应不会让技能一直等下去。响应晚到时轨迹可能已经开始执行，所以等待
+        接受时同样检查 should_abort()。
         """
         log = self.get_logger()
         should_abort = should_abort or self.should_abort
         future = self._action_client.send_goal_async(goal_msg)
-        state = self._wait(future, self.RESULT_MARGIN)
+        state = self._wait(future, self.RESULT_MARGIN, should_abort)
         marks.append(self._mark())
         if state != 'done':
             log.error(f'等待控制器接受目标：{state}')
-            self._cancel_late_goal(future, should_abort)
+            self._cancel_late_goal(future)
             return state, None
         goal_handle = future.result()
         if not goal_handle.accepted:
             log.error('目标被拒绝')
             return 'rejected', None
-        if on_accept is not None:
-            on_accept()
         result_future = goal_handle.get_result_async()
         state = self._wait(result_future, duration + self.RESULT_MARGIN, should_abort)
         marks.append(self._mark())
@@ -247,20 +246,20 @@ class CartesianCuttingController(Node):
             return 'failed', code
         return 'done', code
 
-    def _cancel_late_goal(self, future, should_abort=None):
+    def _cancel_late_goal(self, future):
         """
-        时限内没有等到应答的目标：再等一段时间，被接受就立即取消，不留下无人等待的运动.
+        还没有等到应答就要放弃的目标：再等一段时间，被接受就立即取消，不留下无人等待的运动.
 
         本节点只在等待期间处理回调，挂在 future 上的回调要到下一次等待才会执行，因此先在
-        返回之前再等一段；仍没有应答或已请求取消时才留给回调处理。
+        返回之前再等一段；仍没有应答时才留给回调处理。
         """
         def cancel(f):
             if f.result() is not None and f.result().accepted:
-                self.get_logger().warn('目标在时限之后才被接受，请求取消')
+                self.get_logger().warn('目标在放弃等待之后才被接受，请求取消')
                 return f.result().cancel_goal_async()
             return None
 
-        if self._wait(future, 2.0 * self.RESULT_MARGIN, should_abort) == 'done':
+        if self._wait(future, 2.0 * self.RESULT_MARGIN) == 'done':
             request = cancel(future)
             if request is not None:
                 self._wait(request, 1.0)
@@ -312,8 +311,8 @@ class CartesianCuttingController(Node):
 
         轨迹由 arm_trajectory.plan_trajectory 生成，一次发给 joint_trajectory_controller。
         轨迹的起始时刻取“最新控制器状态的时间戳 + start_lead”写进消息头，因此各段的起止
-        时刻在仿真时间上是确定的：目标被接受后调用 on_start(起始时刻, 轨迹)，调用方据此
-        提前给出各段的时间表（阶段标注），不依赖执行期间的回调时序。控制器状态有滞后（一个
+        时刻在仿真时间上是确定的：发送之前调用 on_start(起始时刻, 轨迹)，调用方据此提前给出
+        各段的时间表（阶段标注），不依赖应答与执行期间的回调时序。控制器状态有滞后（一个
         发布周期；/clock 为 10 Hz 时最多 0.1 s），start_lead 须大于它，轨迹才从头执行。
         should_abort() 为真时取消轨迹（控制器保持当前位置）。
         返回 (是否完成, ArmTrajectory 或 None)。
@@ -352,10 +351,11 @@ class CartesianCuttingController(Node):
             f'时长 {traj.duration:.2f} s，起始时刻 {t_start:.3f} s')
 
         marks = [self._mark()]
-        accept = None if on_start is None else (lambda: on_start(t_start, traj))
+        if on_start is not None:
+            on_start(t_start, traj)
         # 连续轨迹从 t_start 开始，时限与额外耗时都按它计
         total = traj.duration + (t_start - marks[0][1])
-        outcome, _ = self._execute_goal(goal_msg, total, marks, accept, should_abort)
+        outcome, _ = self._execute_goal(goal_msg, total, marks, should_abort)
         if outcome != 'done':
             return False, traj
         self._log_timing(total, marks)

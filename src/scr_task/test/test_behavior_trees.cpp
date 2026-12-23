@@ -28,6 +28,8 @@ struct Script
   std::map<std::string, int> calls;                    // 按注册 ID 计数
   std::map<std::string, int> calls_by_name;            // 按 XML 中的节点名计数
   std::map<std::string, std::map<int, int>> failures;  // ID → 停靠站 → 剩余注入失败次数
+  std::map<std::string, std::map<int, int>> normal;    // ID → 停靠站 → 开始注入之前正常的次数
+  std::vector<std::string> order;                      // 依次执行过的节点的注册 ID
   std::vector<double> move_offsets;
   std::vector<ArmPoints> cut_points;
   std::vector<bool> cut_compensate;
@@ -45,6 +47,7 @@ public:
   {
     ++g.calls[id_];
     ++g.calls_by_name[name()];
+    g.order.push_back(id_);
     if (id_ == "HoldBase") {
       return NodeStatus::RUNNING;
     }
@@ -64,7 +67,10 @@ public:
       g.cut_compensate.push_back(comp);
     }
     auto & left = g.failures[id_][station];
-    if (left > 0) {
+    auto & normal = g.normal[id_][station];
+    if (normal > 0) {
+      --normal;
+    } else if (left > 0) {
       --left;
       return NodeStatus::FAILURE;
     }
@@ -161,6 +167,17 @@ protected:
 
   int recoveries() const {return bb_->get<int>("recoveries");}
 
+  // 精对位、到站之后定点保持仍在，收臂时才解除：每次导航的前一个动作必须是收臂
+  void TearDown() override
+  {
+    for (size_t i = 0; i < g.order.size(); ++i) {
+      if (g.order[i] == "NavigateToPose") {
+        ASSERT_GT(i, 0u);
+        EXPECT_EQ(g.order[i - 1], "RetractArm") << "navigation " << i;
+      }
+    }
+  }
+
   BT::BehaviorTreeFactory factory_;
   BT::Blackboard::Ptr bb_;
   scr_task::StationRecordsPtr records_;
@@ -176,6 +193,7 @@ TEST_F(BehaviorTrees, SlotPlanNominal)
   EXPECT_EQ(g.calls["CutStation"], 11);
   EXPECT_EQ(g.calls["HoldBase"], 11);
   EXPECT_EQ(g.hold_halted, 11);               // 每站切割结束时停止定点保持
+  EXPECT_EQ(g.calls_by_name["RetractBeforeDriving"], 1);
   EXPECT_EQ(g.calls_by_name["RetractAtEnd"], 1);
   EXPECT_EQ(recoveries(), 0);
   // 横移目标 = u_c − marker_u（墙面原点为定位标记）
@@ -219,8 +237,30 @@ TEST_F(BehaviorTrees, CutFailureIsRetriedOnce)
   g.failures["CutStation"][5] = 1;
   ASSERT_EQ(runPlan(), NodeStatus::SUCCESS);
   EXPECT_EQ(g.calls["CutStation"], 12);
+  EXPECT_EQ(g.calls["MoveToStation"], 12);       // 底盘可能已经离开本站：重新到站后再切
+  EXPECT_NEAR(g.move_offsets[5], g.move_offsets[6], 1e-9);
   EXPECT_EQ(g.calls["FineAlign"], 1);
-  EXPECT_EQ(records_->size(), 11u);
+  EXPECT_EQ(g.hold_halted, 12);
+  ASSERT_EQ(records_->size(), 11u);
+  EXPECT_EQ((*records_)[5].recoveries, 1);
+  EXPECT_EQ((*records_)[6].recoveries, 0);
+  EXPECT_EQ(recoveries(), 1);
+}
+
+TEST_F(BehaviorTrees, StationNotReachedAgainAfterACutRealigns)
+{
+  // 切割中止（例如打滑）之后沿墙位置不再可信，重新到站失败：回标记重新对位，再到站、切割
+  g.failures["CutStation"][5] = 1;
+  g.failures["MoveToStation"][5] = 1;
+  g.normal["MoveToStation"][5] = 1;
+  ASSERT_EQ(runPlan(), NodeStatus::SUCCESS);
+  EXPECT_EQ(g.calls["CutStation"], 12);
+  EXPECT_EQ(g.calls["MoveToStation"], 13);
+  EXPECT_EQ(g.calls["FineAlign"], 2);
+  EXPECT_EQ(g.calls_by_name["ReturnToMarker"], 1);
+  ASSERT_EQ(records_->size(), 11u);
+  EXPECT_EQ((*records_)[5].recoveries, 2);
+  EXPECT_EQ(recoveries(), 2);
 }
 
 TEST_F(BehaviorTrees, PersistentCutFailureAbortsWithReport)
@@ -228,7 +268,7 @@ TEST_F(BehaviorTrees, PersistentCutFailureAbortsWithReport)
   g.failures["CutStation"][2] = 2;
   ASSERT_EQ(runPlan(), NodeStatus::FAILURE);
   EXPECT_EQ(records_->size(), 2u);               // S0、S1 已完成
-  EXPECT_EQ(g.hold_halted, 3);                   // 失败站的定点保持也被停止
+  EXPECT_EQ(g.hold_halted, 4);                   // 失败站两次切割的定点保持都被停止
   EXPECT_EQ(g.calls_by_name["RetractAtEnd"], 0);
   const auto why = bb_->get<std::string>(scr_task::kLastFailureKey);
   EXPECT_NE(why.find("station S2 failed"), std::string::npos) << why;
@@ -329,6 +369,7 @@ protected:
 TEST_F(CuttingTaskTree, Nominal)
 {
   ASSERT_EQ(runTask(task(true, true)), NodeStatus::SUCCESS);
+  EXPECT_EQ(g.calls_by_name["RetractBeforeDriving"], 1);
   EXPECT_EQ(g.calls["NavigateToPose"], 1);
   EXPECT_EQ(g.calls["FineAlign"], 1);
   EXPECT_EQ(g.calls["ScanMarker"], 1);

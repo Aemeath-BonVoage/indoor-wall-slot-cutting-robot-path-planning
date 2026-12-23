@@ -22,7 +22,7 @@
 | `visual_servo_ros.py` | `WallMarkerServo`：订阅激光、图像、相机内参，查询 TF，输出滤波后的墙面与标记测量（检测画面中全部地图内 ID）；包含主点修正 | 是 |
 | `background_node.py` | `BackgroundNode`：在自己的线程里接收数据的节点；里程计 / 激光 / TF 一个，图像与标记检测一个，不受技能执行与检测耗时的影响（[原因](../../docs/experiments/execution_issues/README.md)第 11 节） | 是 |
 | `base_hold.py` | `BaseHold`：定点保持，每收到一帧里程计（50 Hz）计算一次指令，并用真值记录保持期间的最大漂移；参数 `hold.mode` 选择控制律 `dob`（默认）/ `p` / `pi` / `pid` / `lqg`，里程计丢帧或较慢时按实际间隔推进观测器，`hold.feedforward_topic` 接收预计的切削力旋量作前馈（Gazebo 中的验证见[报告](../../docs/experiments/cutting_force/README.md)第 10 节） | 是 |
-| `hold_supervision.py` | 纯算法：切割期间对定点保持的监督 `HoldSupervisor`。底盘被推开（里程计）或打滑（激光与里程计不一致）时给出原因，技能层据此中止切割、沿伸缩轴退刀并报告失败 | 否 |
+| `hold_supervision.py` | 纯算法：切割期间对定点保持的监督 `HoldSupervisor`。底盘被推开（里程计）、打滑（激光与里程计不一致）或测量中断时给出原因，技能层据此中止切割、沿伸缩轴退刀、按激光重新确定墙面，并报告失败 | 否 |
 | `arm_trajectory.py` | 整站机械臂连续轨迹的时间参数化：各直线段为静止到静止的 S 形（或梯形）速度曲线，切割段按进给、空行程按各轴限值，下刀后等待（[报告](../../docs/experiments/arm_trajectory/README.md)） | 否 |
 | `cutting_force.py` | 切割力模型：刀片受力、底盘力旋量、轮压与所需摩擦系数，以及由主轴功率、轮地摩擦与定点保持能力给出的进给上限 `feed_limit`（[报告](../../docs/experiments/cutting_force/README.md)） | 否 |
 | `cut_schedule.py` | 一个停靠站的切削状态时间表：由连续轨迹给出每个时刻的切深、进给与预计的底盘力旋量；下刀段在接触点的拆分 | 否 |
@@ -42,16 +42,16 @@
 | `/task_skills/cut_station` | `CutStation` | 测到站残差 → 补偿机械臂点 → 逐点执行；`station = -1`（单站任务）时另做可达性检查、前后缩回与空切后移 |
 | `/task_skills/hold_base` | `HoldBase` | 定点保持，直到目标被取消 |
 | `/task_skills/scan_marker` | `ScanMarker` | 相机射线与激光墙面求交检测定位标记，必要时按高度扫描 |
-| `/task_skills/retract_arm` | `RetractArm` | 机械臂缩回到接近位姿 |
+| `/task_skills/retract_arm` | `RetractArm` | 机械臂缩回到接近位姿，并解除精对位、到站之后留下的定点保持（`hold_base` 目标正在使用的除外） |
 
-六个技能在同一进程中：精对位确定的墙面原点保存在墙面相对 EKF 中，之后的横移沿用同一个估计；横移收敛时开始的定点保持一直持续到切割结束。运动类技能（除 `HoldBase` 外）互斥，同一时刻只接受一个目标。阶段变化发布在 `/task_skills/status`（`TaskStatus`：`align / move / arrived / hold / cut / arm / scan` 与停靠站序号），实验记录器据此标注真值轨迹。墙面相对状态估计在每个估计周期发布到 `/task_skills/wall_estimate`（`WallEstimate`：`(d, u, ψ)` 与 σ、横移比例 `lateral_scale` 与 `sigma_scale`、`odom_since_fix`、画面中的地图内标记及其测量位置与是否被接受）。
+六个技能在同一进程中：精对位确定的墙面原点保存在墙面相对 EKF 中，之后的横移沿用同一个估计；横移收敛时开始的定点保持一直持续到切割结束，或到下一次收臂、横移。切割中途停下（取消、失败）时刀片可能还在槽里，下一个运动类技能开始时先沿伸缩轴退刀，退不出来就不执行。运动类技能（除 `HoldBase` 外）互斥，同一时刻只接受一个目标。阶段变化发布在 `/task_skills/status`（`TaskStatus`：`align / move / arrived / hold / cut / arm / scan` 与停靠站序号），实验记录器据此标注真值轨迹。墙面相对状态估计在每个估计周期发布到 `/task_skills/wall_estimate`（`WallEstimate`：`(d, u, ψ)` 与 σ、横移比例 `lateral_scale` 与 `sigma_scale`、`odom_since_fix`、画面中的地图内标记及其测量位置与是否被接受）。
 
 | 参数 | 默认 | 说明 |
 |---|---|---|
 | `odom_topic` | `/odom` | 局部闭环（精对位预测、横移外推、定点保持）使用的里程计。`sim_nav.launch.py` 在 `base_control:=ros2_control localization:=ekf` 时设为 `/wheel/odom`：`robot_localization` 的输出在 mm/s 级慢速运动下明显偏小，定点保持会被它带着漂移 |
 | `alignment.*` | `config/fine_alignment.yaml` | 精对位参数，见下节 |
 | `arm_motion.*` | `config/arm_motion.yaml` | 切割时的机械臂运动：`mode`（`continuous` 默认 / `point_to_point`）、进给与空行程限值、下刀后等待；每次执行 `CutStation` 时读取（[使用指南 7.4](../../docs/USER_GUIDE.md#74-机械臂运动方式)） |
-| `hold.*` | `mode: dob` | 定点保持（节点 `base_hold` 的参数，用 `/**` 或 `base_hold:` 段给出）：控制律 `mode`、指令限幅 `max_lin` / `max_ang`、观测器带宽 `observer_bandwidth`、前馈 `feedforward_topic` / `feedforward_gain`、轮地摩擦 `friction_mu`、切割期间监督的上限 `max_tip_error`（0.05 m，0 = 不作监督） |
+| `hold.*` | `mode: dob` | 定点保持（节点 `base_hold` 的参数，用 `/**` 或 `base_hold:` 段给出）：控制律 `mode`、指令限幅 `max_lin` / `max_ang`、观测器带宽 `observer_bandwidth`、前馈 `feedforward_topic` / `feedforward_gain`、轮地摩擦 `friction_mu`、切割期间监督的上限 `max_tip_error`（0.05 m，0 = 不作监督；[使用指南 2.5](../../docs/USER_GUIDE.md#25-切割力与定点保持的控制律)） |
 
 连续轨迹执行期间，技能服务器按轨迹时间表发布 `cutting_force/engagement`（`std_msgs/Float64`，当前切深）、`cutting_force/feed_direction`（`std_msgs/Int8`，这一刀沿刀片方向的进给方向 ±1），供 Gazebo 切割力插件使用；同时发布 `cutting_force/expected_wrench`（`geometry_msgs/WrenchStamped`，名义切削力折算到底盘的力旋量，可作定点保持的前馈）。带切割力的一组参数（进给由切割力模型限制、扰动观测器 + 前馈、进给缓慢建立、切完后先停再退刀）在 [`config/arm_motion_cutting.yaml`](config/arm_motion_cutting.yaml)，默认不启用。
 

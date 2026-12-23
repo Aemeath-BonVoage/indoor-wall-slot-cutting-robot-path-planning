@@ -36,6 +36,7 @@ import rclpy
 from gazebo_msgs.msg import ModelStates
 from geometry_msgs.msg import Twist, WrenchStamped
 from nav_msgs.msg import Odometry
+from rcl_interfaces.msg import ParameterDescriptor
 from rclpy.executors import SingleThreadedExecutor
 from rclpy.parameter import Parameter
 
@@ -58,7 +59,9 @@ class BaseHold:
         self.entity = entity
 
         def param(name, default):
-            return self.node.declare_parameter(name, default).value
+            # 参数文件里的 0 是整数；浮点参数声明为动态类型，两种写法都接受
+            return self.node.declare_parameter(name, default, ParameterDescriptor(
+                dynamic_typing=isinstance(default, float))).value
         self.mode = mode = mode or param('hold.mode', 'dob')
         max_lin = float(param('hold.max_lin', max_lin))
         max_ang = float(param('hold.max_ang', max_ang))

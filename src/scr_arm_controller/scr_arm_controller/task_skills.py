@@ -22,6 +22,7 @@ spin 本节点）。
 
 import math
 import os
+import threading
 import time
 from contextlib import contextmanager
 from dataclasses import replace
@@ -133,26 +134,31 @@ class CutStateReporter:
             WrenchStamped, 'cutting_force/expected_wrench', 10)
         self._schedule = None
         self._t_start = 0.0
+        # 开始与停止在执行动作的线程，_tick 在定点保持的线程：停止时发布的零切深必须是最后一条
+        self._lock = threading.RLock()
         hold.tick_callbacks.append(self._tick)
 
     def start(self, schedule, t_start):
-        self._t_start = t_start
-        self._schedule = schedule
+        with self._lock:
+            self._t_start = t_start
+            self._schedule = schedule
 
     def stop(self):
-        if self._schedule is not None:
-            self._schedule = None
-            self._publish(0.0, 0, cutting_force.Wrench(), None)
+        with self._lock:
+            if self._schedule is not None:
+                self._schedule = None
+                self._publish(0.0, 0, cutting_force.Wrench(), None)
 
     def _tick(self, stamp):
-        sch = self._schedule
-        if sch is None:
-            return
-        t = stamp - self._t_start
-        if t > sch.duration:
-            self.stop()
-            return
-        self._publish(sch.state(t).depth, sch.direction(t), sch.wrench(t + self.LEAD), stamp)
+        with self._lock:
+            sch = self._schedule
+            if sch is None:
+                return
+            t = stamp - self._t_start
+            if t > sch.duration:
+                self.stop()
+                return
+            self._publish(sch.state(t).depth, sch.direction(t), sch.wrench(t + self.LEAD), stamp)
 
     def _publish(self, depth, direction, wrench, stamp):
         self._direction_pub.publish(Int8(data=int(direction)))
@@ -289,7 +295,8 @@ class CuttingSkills(Node):
         # 中止请求（action 被取消时由 skill_server 置位），各闭环每周期检查
         self.abort_requested = lambda: False
         self._supervisor = None         # 切割期间对定点保持的监督（hold_supervision）
-        self._supervised_scan = None
+        self._supervised_scan, self._wall_seen = None, 0.0
+        self.blade_in_wall = False      # 上一次切割中途停下，刀片可能还在槽里（clear_blade）
         # 阶段变化回调 (station, phase)：skill_server 据此发布 TaskStatus
         self.on_phase = None
         self.last_align_errors = (math.nan, math.nan, math.nan)
@@ -1167,17 +1174,26 @@ class CuttingSkills(Node):
 
     @contextmanager
     def hold_supervision(self):
-        """其间底盘离开保持点（被推开或打滑，见 hold_supervision.py）时，中止机械臂运动并退刀."""
+        """其间底盘离开保持点（被推开或打滑）或测量中断时，中止机械臂运动并退刀，见 hold_supervision.py."""
         arm, limit = self.arm_controller, self.base_hold.max_tip_error
-        self._supervisor = HoldSupervisor(limit) if limit > 0.0 else None
-        self._supervised_scan = None
+        self._supervisor = (HoldSupervisor(limit, float(self.align_cfg['stale_abort']))
+                            if limit > 0.0 else None)
+        self._supervised_scan, self._wall_seen = None, self.sim_now()
+        self._beams = self.servo.plane_beams()  # 底盘此时静止在停靠站
         previous, arm.should_abort = arm.should_abort, self._cut_abort
+        self.blade_in_wall = True               # 正常结束时由调用方清除
         try:
             yield
         finally:
             arm.should_abort = previous
             if self.hold_fault():
-                self.withdraw_blade()
+                self.clear_blade()
+                if self._supervisor.slipped:
+                    # 沿墙方向滑了多少激光看不到：里程计外推的 u 作废，等标记重新确定
+                    self.estimator.u_known = False
+                # 切割期间没有更新墙面估计。打滑之后新的激光与它相差太大，下一次到站时会被逐帧拒收，
+                # 所以先用一组测量重新确定离墙距离与朝向
+                self.measure_residual(0.0)
 
     def hold_fault(self):
         """最近一次切割因底盘离开保持点而中止的原因；没有时为 None."""
@@ -1190,17 +1206,34 @@ class CuttingSkills(Node):
         supervisor = self._supervisor
         if supervisor is None or supervisor.fault:
             return supervisor is not None
-        offset = self.base_hold.offset()
+        offset, now = self.base_hold.offset(), self.sim_now()
+        if offset is None:                      # 没有在保持，无从监督
+            return False
         supervisor.check_odometry(offset)
         scan = self.servo.newest_scan()
         if scan is not None and scan is not self._supervised_scan:
             self._supervised_scan = scan
-            wall, _ = self.servo.wall_in_base(scan)
+            wall, _ = self.servo.wall_in_base(scan, self._beams)
             if wall is not None:
+                self._wall_seen = now
                 supervisor.check_wall(wall['distance'], -wall['yaw_error'], offset)
+        ages = now - self.base_hold.stamp, now - self._wall_seen
+        supervisor.check_age(*ages)
         if supervisor.fault:
             self.get_logger().error(supervisor.fault + '；中止切割并退刀')
+        elif max(ages) > float(self.align_cfg['stale_wall_stop']):
+            self.get_logger().warn(
+                f'切割期间的监督缺少数据：里程计 {ages[0]:.2f} s、激光测墙 {ages[1]:.2f} s 没有更新',
+                throttle_duration_sec=1.0)
         return supervisor.fault is not None
+
+    def clear_blade(self):
+        """上一次切割中途停下时，先把刀片退出墙面 → 刀片是否已在墙外；底盘与机械臂的其余运动以此为前提."""
+        if self.blade_in_wall:
+            self.blade_in_wall = not self.withdraw_blade()
+            if self.blade_in_wall:
+                self.get_logger().error('退刀没有完成，刀片可能还在墙里')
+        return not self.blade_in_wall
 
     def withdraw_blade(self):
         """从当前位置只沿伸缩轴把刀片退出墙面，返回是否到位."""
@@ -1270,9 +1303,11 @@ class CuttingSkills(Node):
                             self.distance_from_marker), t_start)
 
         self.set_phase('move')
-        ok, traj = self.arm_controller.follow_points(
-            points, is_cut, limits, start_lead=start_lead, on_start=on_start)
-        self.cut_reporter.stop()
+        try:
+            ok, traj = self.arm_controller.follow_points(
+                points, is_cut, limits, start_lead=start_lead, on_start=on_start)
+        finally:
+            self.cut_reporter.stop()
         self.last_trajectory = traj
         # 中止时立即回到 idle（时间戳为当前时刻，记录器据此丢弃尚未生效的时间表）
         self.set_phase('idle', stamp=end[0] if ok else None)

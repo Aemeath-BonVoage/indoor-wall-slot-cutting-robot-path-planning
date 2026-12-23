@@ -154,9 +154,9 @@ ros2 launch scr_bringup sim_nav.launch.py base_control:=plugin  # 早期配置�
 | `base_friction_mu` | 空 | 力控底盘改用一个共用的轮地摩擦限制：驱动力与力矩满足 \|F\| + \|M_z\| / l ≤ μ·M·g（l = 0.386 m，接地点到中心的距离），上一行的两个上限不再起作用。这是各向同性近似：麦克纳姆轮只沿辊子轴向传力，纯平移只能用到 0.707·μ·M·g，切割时所需的摩擦系数约被低估 12 %。与定点保持的 `hold.friction_mu` 取同一个值。轮驱底盘（`plant:=wheels`）下它是轮地接触的摩擦系数 |
 | `base_params` | 空 | 改写底盘硬件接口的其他参数，形式为 `"键=值;键=值"`，例如 `"velocity_source=link"`；参数表见 [`scr_base_control`](../src/scr_base_control/README.md)。只在 `gazebo.launch.py` 中提供，用于对照试验 |
 
-插件的话题：`cutting_force/engagement`（切深，`std_msgs/Float64`，执行器按轨迹时间表发布）、`cutting_force/feed_direction`（这一刀沿刀片方向的进给方向 ±1，`std_msgs/Int8`，同样由执行器发布；下刀时进给为零，切向力的方向由它决定。插件参数 `fixed_rotation=false` 时不使用它，受力随瞬时进给方向变号；`slot_contact=false` 时不判断刀片是否碰到材料，按计划切深一直施力。两者只用于复现早期的带力试验）、`cutting_force/expected_wrench`（执行器按名义模型预计的力旋量，用作前馈）、`cutting_force/test_wrench`（直接给定外力，用于阶跃试验）、`cutting_force/wrench`（实际施加的力旋量）。
+插件的话题：`cutting_force/engagement`（切深，`std_msgs/Float64`，执行器按轨迹时间表发布）、`cutting_force/feed_direction`（这一刀沿刀片方向的进给方向 ±1，`std_msgs/Int8`，同样由执行器发布；下刀时进给为零，切向力的方向由它决定。插件参数 `fixed_rotation=false` 时不使用它，受力随瞬时进给方向变号；`slot_contact=false` 时不判断刀片是否碰到材料，按计划切深一直施力；刀片退离已切出范围的边缘不超过 `contact_clearance`（沿墙，默认 3e-5 米）、`contact_clearance_up`（高度方向，默认 1e-4 米）时仍算接触。两个 `false` 的取法只用于与早期的规则对照）、`cutting_force/expected_wrench`（执行器按名义模型预计的力旋量，用作前馈）、`cutting_force/test_wrench`（直接给定外力，用于阶跃试验）、`cutting_force/wrench`（实际施加的力旋量）。
 
-定点保持的控制律由节点 `/base_hold` 的参数 `hold.mode` 选择（参数文件中写在 `base_hold:` 或 `/**:` 一节下，写在 `task_skills:` 下不起作用）：`dob`（默认，扰动观测器）、`p`（比例保持）、`pi`、`pid`、`lqg`。控制律按 50 Hz 的里程计设计；里程计变慢或丢帧时按时间戳之差一次推进多个周期并重新计算增益，间隔固定时 200 ms 以内稳定（离线计算，刀具在墙外；`pid` 为 100 ms），间隔来回变化的情形没有证明，更长的中断中扰动估计保持不变（[执行层排查](experiments/execution_issues/README.md) 6.7 节）。另有 `hold.max_lin`、`hold.max_ang`、`hold.observer_bandwidth`、`hold.delay_steps`、`hold.feedforward_topic`、`hold.feedforward_gain`，以及 `hold.friction_mu`（默认 0 = 不用；大于 0 时三个轴的指令共用轮地摩擦限制，超出时按比例缩小）。切割期间另有监督，底盘离开保持点时取消机械臂轨迹、沿伸缩轴退刀，这一站按失败处理：里程计给出的刀尖偏移超过 `hold.max_tip_error`（默认 0.05 m，0 = 不作监督），或激光测得的离墙距离、朝向变化中里程计没有反映的部分超过 10 mm / 1.5°（轮子打滑）。上限远大于正常切割时的偏移，只用来在底盘失去控制时停下，不是成槽精度的指标；沿墙方向的打滑激光看不到。
+定点保持的控制律由节点 `/base_hold` 的参数 `hold.mode` 选择（参数文件中写在 `base_hold:` 或 `/**:` 一节下，写在 `task_skills:` 下不起作用）：`dob`（默认，扰动观测器）、`p`（比例保持）、`pi`、`pid`、`lqg`。控制律按 50 Hz 的里程计设计；里程计变慢或丢帧时按时间戳之差一次推进多个周期并重新计算增益，间隔固定时 200 ms 以内稳定（离线计算，刀具在墙外；`pid` 为 100 ms），间隔来回变化的情形没有证明，更长的中断中扰动估计保持不变（[执行层排查](experiments/execution_issues/README.md) 6.7 节）。另有 `hold.max_lin`、`hold.max_ang`、`hold.observer_bandwidth`、`hold.delay_steps`、`hold.feedforward_topic`、`hold.feedforward_gain`，以及 `hold.friction_mu`（默认 0 = 不用；大于 0 时三个轴的指令共用轮地摩擦限制，超出时按比例缩小）。切割期间另有监督，出现下列情形之一时取消机械臂轨迹、沿伸缩轴退刀，这一次切割按失败处理（之后的恢复见 [7.3](#73-执行)）：里程计给出的刀尖偏移超过 `hold.max_tip_error`（默认 0.05 m，0 = 不作监督）；激光测得的离墙距离、朝向变化中里程计没有反映的部分超过 10 mm / 1.5°（轮子打滑）；里程计或激光测墙中断超过 2 s，无法判断底盘是否停在原处。上限远大于正常切割时的偏移，只用来在底盘失去控制时停下，不是成槽精度的指标；沿墙方向的打滑激光看不到。测墙只用切割开始时落在主平面上的光束，旁边有门扇、壁柱的边缘时不会误判。
 
 带切割力执行多站任务时用 [`arm_motion_cutting.yaml`](../src/scr_arm_controller/config/arm_motion_cutting.yaml)：进给由切割力模型给出上限（烧结砖 5.5 mm/s，按摩擦系数 0.3、安全系数 1.5 的静力学计算，不覆盖切入、切出等瞬态），定点保持为扰动观测器 + 前馈，并放宽保持限幅。比例保持在带力切割下会被推开数厘米，不要与 `cutting_force:=true` 一起使用。
 
@@ -308,7 +308,7 @@ ros2 run scr_arm_controller navigation_cutting_task task_at_target.yaml   # 终�
 
 单站任务的行为树为 [`cutting_task.xml`](../src/scr_task/behavior_trees/cutting_task.xml)，各步骤是技能服务器 `task_skill_server` 的 action：
 
-1. **导航**（`NavigateToPose`）：Nav2 把底盘送到任务文件中的 `navigation` 位姿（墙前约 1.9 m），失败时重试一次。
+1. **导航**（`NavigateToPose`）：先缩回机械臂（`RetractArm`），再由 Nav2 把底盘送到任务文件中的 `navigation` 位姿（墙前约 1.9 m），失败时重试一次。
 2. **精对位**（`FineAlign`）：机械臂先移到观测位姿（滑台降 0.15 m，避免机械臂遮挡相机），伸缩轴完全缩回；然后驱动全向底盘停在墙面定位标记正前方 `distance_from_marker` 处：相机检测 AprilTag 定位标记、激光拟合墙面，二者经 EKF 融合为墙面相对位姿估计，饱和控制律闭环，满足收敛判据（误差在容差内、底盘静止、估计不确定度足够小）后到位。失败时缩回机械臂、重新导航并再对位一次。参数见 `config/fine_alignment.yaml`（[6.3](#63-精对位参数)），设计见 [精对位报告](experiments/fine_alignment/README.md)。
 3. **扫描**（`ScanMarker`，与定点保持 `HoldBase` 并行）：在当前位姿检测定位标记（5 帧平均）；未检测到时，机械臂末端在 Z = 0.30–0.70 m（`base_link` 坐标）内以 5 cm 步长逐级检测。扫描失败不影响切割。
 4. **切割**（`CutStation`，与 `HoldBase` 并行）：可达性检查后按 `points` 逐点执行。从对位结束到切割完成，底盘处于定点保持状态。
@@ -495,9 +495,9 @@ ros2 launch scr_bringup sim_nav.launch.py gui:=false rviz:=false
 ros2 run scr_arm_controller navigation_cutting_task /tmp/plan.yaml --dry-run-gap=0.01
 ```
 
-客户端识别到规划文件（含 `wall` 和 `stations`）就把它发给行为树执行器的 `/execute_slot_plan`。行为树 [`slot_plan.xml`](../src/scr_task/behavior_trees/slot_plan.xml) 的流程：Nav2 到定位标记前 1.2 m → 精对位到 0.70 m（EKF 估计的标记位置作为墙面坐标原点）→ 逐站：（按行程重新对位开启且到期时，先横移回参考标记前重新精对位）→ 机械臂回到观测位姿，沿墙横移到站（站间距离超过 `--max-strafe` 时先缩回机械臂、用 Nav2 过去）→ 定点保持下测量残余误差、补偿机械臂点并切割 → 记录本站 → 全部完成后缩回机械臂。横移与到站测量中，画面里的地图标记持续更新沿墙位置（[6.4](#64-定位标记地图与横移比例估计)）。
+客户端识别到规划文件（含 `wall` 和 `stations`）就把它发给行为树执行器的 `/execute_slot_plan`。行为树 [`slot_plan.xml`](../src/scr_task/behavior_trees/slot_plan.xml) 的流程：缩回机械臂 → Nav2 到定位标记前 1.2 m → 精对位到 0.70 m（EKF 估计的标记位置作为墙面坐标原点）→ 逐站：（按行程重新对位开启且到期时，先横移回参考标记前重新精对位）→ 机械臂回到观测位姿，沿墙横移到站（站间距离超过 `--max-strafe` 时先缩回机械臂、用 Nav2 过去）→ 定点保持下测量残余误差、补偿机械臂点并切割 → 记录本站 → 全部完成后缩回机械臂。横移与到站测量中，画面里的地图标记持续更新沿墙位置（[6.4](#64-定位标记地图与横移比例估计)）。
 
-恢复策略：导航失败重试一次；精对位失败时缩回机械臂、回到标记前再对位；到站失败（未收敛且残差超出机械臂补偿范围）时回到标记前重新对位、重新建立墙面原点后再到站；切割失败重试一次。仍失败时任务失败，结果给出失败的停靠站与节点。客户端在结束时打印每站耗时、到站残差与恢复次数。
+恢复策略：导航失败重试一次；精对位失败时缩回机械臂、回到标记前再对位；到站失败（未收敛且残差超出机械臂补偿范围）时回到标记前重新对位、重新建立墙面原点后再到站；切割失败（包括底盘离开保持点而中止）时重新到站、重新测量残余误差后再切一次，切割中发生过打滑而途中又没有看到标记时，按到站失败处理。仍失败时任务失败，结果给出失败的停靠站与节点。精对位与到站之后底盘停在定点保持，手动发送 Nav2 目标之前先调用 `/task_skills/retract_arm`：它缩回机械臂并解除保持，否则两者争用 `/cmd_vel`，底盘走不开。客户端在结束时打印每站耗时、到站残差与恢复次数。
 
 | 选项 | 默认 | 说明 |
 |---|---|---|

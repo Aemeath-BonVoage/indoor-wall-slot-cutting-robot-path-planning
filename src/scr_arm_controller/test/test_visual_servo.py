@@ -79,6 +79,23 @@ def test_fit_wall_residual_correlation_tells_one_plane_from_two(noise):
     assert corr(front + step) > 0.2
 
 
+@pytest.mark.parametrize('recess', [0.10, 2.0])
+def test_plane_beams_leave_out_the_door_and_the_edge(recess):
+    a = -math.pi + 2 * math.pi / 360 * np.arange(360)
+    door = 0.7 * np.tan(a) > 0.15
+    r = np.where(np.cos(a) > 0.05,
+                 np.where(door, 0.7 + recess, 0.7) / np.maximum(np.cos(a), 0.05), np.inf)
+    for seed in range(5):
+        rng = np.random.default_rng(seed)
+        beams = vs.plane_beams([r + rng.normal(0.0, 0.01, 360) for _ in range(5)],
+                               -math.pi, 2 * math.pi / 360)
+        assert not (beams & door).any() and beams.sum() > 30
+        assert not beams[np.flatnonzero(door & (np.cos(a) > 0.8))[0] - 1]   # 紧靠边缘的光束
+        w = vs.fit_wall(r, -math.pi, 2 * math.pi / 360, beams=beams)
+        assert w['distance'] == pytest.approx(0.7, abs=1e-6)
+    assert vs.plane_beams([[np.inf] * 360], -math.pi, 2 * math.pi / 360) is None
+
+
 def test_fit_wall_none_when_no_wall():
     w = vs.fit_wall([float('inf')] * 360, -math.pi, 2 * math.pi / 360)
     assert w is None

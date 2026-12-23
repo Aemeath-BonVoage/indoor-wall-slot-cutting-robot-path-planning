@@ -1,5 +1,5 @@
 <!--
-  单站任务：导航到目标区域 → 精对位到定位标记正前方 → 定点保持下扫描与切割。
+  单站任务：收臂 → 导航到目标区域 → 精对位到定位标记正前方 → 定点保持下扫描与切割。
   精对位失败时缩回机械臂、重新导航并再对位一次；扫描失败不影响切割（与原流程相同）。
 -->
 <root main_tree_to_execute="CuttingTask">
@@ -9,6 +9,7 @@
                        standoff="{standoff}" mode="{mode}" scan="{scan}" points="{points}"
                        point_duration="{point_duration}" return_home="{return_home}"
                        wall_gap="{wall_gap}"/>
+      <RetractArm name="RetractBeforeDriving" lift="0.0"/>
       <RetryUntilSuccessful num_attempts="2">
         <NavigateToPose name="NavigateToTarget" goal="{nav_goal}"/>
       </RetryUntilSuccessful>

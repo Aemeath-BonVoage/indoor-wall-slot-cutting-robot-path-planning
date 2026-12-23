@@ -33,6 +33,7 @@ from rclpy.time import Time
 
 from scr_arm_controller.tag_map import TagMap
 from scr_arm_controller.tag_map_slam import TagMapEKF
+from scr_arm_controller.visual_servo import SINGLE_PLANE_CORR
 from scr_arm_controller.wall_ekf import WallEKF
 
 try:
@@ -65,8 +66,6 @@ class WallStateEstimator:
     ODOM_DEPTH = 2
     # 激光与图像比最新一帧里程计新出不超过这么多秒时按最近的速度外推；更新的帧留待里程计追上
     MAX_AHEAD = 0.05
-    # 视场内只有一个平面时，墙面拟合残差在相邻光束间的相关系数（多帧平均）低于此值
-    SINGLE_PLANE_CORR = 0.15
 
     def __init__(self, node, servo, history=4.0, odom_topic='/odom', tag_map=None,
                  estimate_scale=False, scale_init=0.0, scale_sigma=0.05,
@@ -295,7 +294,7 @@ class WallStateEstimator:
         if len(self._refused) < n:
             return None
         dd, dpsi, corr = np.mean(self._refused[-n:], axis=0)
-        same_wall = corr < self.SINGLE_PLANE_CORR and abs(dd) < 0.03
+        same_wall = corr < SINGLE_PLANE_CORR and abs(dd) < 0.03
         return float(dpsi) if same_wall and abs(dpsi) > math.radians(1.0) else None
 
     def reconcile_wall(self, fits):
@@ -309,7 +308,7 @@ class WallStateEstimator:
         """
         if len(fits) < 3 or not self.ekf.initialized:
             return None
-        if np.mean([f[3] for f in fits]) > self.SINGLE_PLANE_CORR:
+        if np.mean([f[3] for f in fits]) > SINGLE_PLANE_CORR:
             return None
         dist, phi = np.mean([f[:2] for f in fits], axis=0)
         R = np.mean([f[2] for f in fits], axis=0) / len(fits)

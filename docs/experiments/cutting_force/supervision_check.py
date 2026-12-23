@@ -2,7 +2,8 @@
 """
 底盘失去保持时，切割期间的监督在什么时候停下（离线，第 13.4 节）.
 
-  python3 supervision_check.py [--jobs 3]      # → supervision_check.csv（3 进程约 5 min）
+  python3 supervision_check.py [--jobs 3]           # → supervision_check.csv（3 进程约 5 min）
+  python3 supervision_check.py --door [--jobs 3]    # → supervision_door.csv（3 进程约 3 min）
 
 联合规划 11 站，烧结砖，5.5 mm/s，μ = 0.3，切削力用改正后的规则（第 12.7 节），保持控制律为扰动观测器
 + 70 % 前馈。运行时的监督 HoldSupervisor 逐周期处理里程计（50 Hz）与带噪声的激光（10 Hz；离墙距离
@@ -12,6 +13,10 @@
   只能由激光发现；每一站从零滑移开始；
 - push：底盘不打滑，第 PUSH['cut'] 刀到达全切深 5 s 后被推一下（与 push_base.py 相同），应由里程计发现；
 - rigid：对照，底盘不打滑也不被推，监督不应动作；记录激光与里程计之差的最大值。
+
+--door：墙上有退进 recess 米的门扇，边缘在机器人左侧 edge 米处。底盘停住 60 s（监督不应动作）、以
+3 mm/s 向后打滑、以 0.3°/s 转动三种情形，逐帧合成激光（10 mm 噪声，一圈 360 束），按执行时的做法选出
+光束、拟合并监督（fit = fixed beams）；底盘停住时另按“每帧各自挑选内点”算一遍（per frame）作对照。
 """
 import argparse
 import csv
@@ -29,6 +34,7 @@ import friction_limit as fl  # noqa: E402
 import incut as ic  # noqa: E402
 import plant_sim as ps  # noqa: E402
 from scr_arm_controller.hold_supervision import HoldSupervisor  # noqa: E402
+from scr_arm_controller.visual_servo import fit_wall, plane_beams  # noqa: E402
 
 MU, SIGMA_D, SIGMA_PSI = 0.3, 1.3e-3, math.radians(0.26)
 TIP_X = ps.PF.tool_tip(ps.cf.SLOT_DEPTH)[0]
@@ -109,17 +115,79 @@ def run(job):
     return rows
 
 
+BEAMS = 360
+DOORS = [(9.0, 0.0)] + [(e, r) for r in (0.02, 0.03, 0.05, 0.10, 2.0)
+                        for e in (0.0, 0.05, 0.10, 0.15, 0.20, 0.30, 0.45)]
+MOTIONS = {'held': (0.0, 0.0), 'slip 3 mm/s': (0.003, 0.0), 'turn 0.3 deg/s': (0.0, 0.3)}
+DOOR_FIELDS = ('edge_m', 'recess_m', 'motion', 'fit', 'cuts', 'stopped', 'delay_median_s',
+               'change_max_mm', 'change_max_deg')
+
+
+def watch_door(edge, recess, slip, turn, seed, fixed=True):
+    """60 s 的切割，3 s 后开始打滑 → (停下的时刻（打滑开始后，秒）或 None, 平均后的最大变化 mm、°)."""
+    rng, a = np.random.default_rng(seed), -math.pi + 2.0 * math.pi / BEAMS * np.arange(BEAMS)
+
+    def scan(d, psi):
+        c = np.maximum(np.cos(a + psi), 1e-3)
+        r = np.where(d * np.tan(a + psi) > edge, d + recess, d) / c
+        return np.where(c > 1e-3, r, np.inf) + rng.normal(0.0, 0.01, BEAMS)
+    step, s, worst = 2.0 * math.pi / BEAMS, HoldSupervisor(0.05), np.zeros(2)
+    beams = plane_beams([scan(0.7, 0.0) for _ in range(5)], -math.pi, step) if fixed else None
+    for k in range(600):
+        t = max(0.0, 0.1 * k - 3.0)
+        w = fit_wall(scan(0.7 + slip * t, math.radians(turn) * t), -math.pi, step, beams=beams)
+        if w is None:                       # 执行时同样跳过没有得到拟合的帧
+            continue
+        s.check_wall(w['distance'], -w['yaw_error'], (0.0, 0.0, 0.0))
+        if s._start is not None:
+            d = np.abs(np.mean(s._unseen, axis=0) - s._start)
+            worst = np.maximum(worst, (1e3 * d[0], math.degrees(d[1])))
+        if s.fault:
+            return 0.1 * k - 3.0, worst
+    return None, worst
+
+
+def run_door(job):
+    """一种门扇、一种运动 → 一行；边缘靠近正前方时剩下的光束最少，底盘停住的情形多算一些."""
+    (edge, recess), motion, fit = job
+    n = 6 if motion != 'held' else 60 if edge <= 0.10 else 16
+    seed = 1000 * DOORS.index(job[0]) + 100 * list(MOTIONS).index(motion)
+    out = [watch_door(edge, recess, *MOTIONS[motion], seed + i, fit == 'fixed beams')
+           for i in range(n)]
+    delay = [t for t, _ in out if t is not None]
+    worst = np.max([w for _, w in out], axis=0)
+    return dict(zip(DOOR_FIELDS, (
+        edge if edge < 1.0 else '', recess if edge < 1.0 else '', motion, fit, n, len(delay),
+        round(float(np.median(delay)), 1) if delay else '', *(round(float(w), 2) for w in worst))))
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.strip().split('\n')[0])
     ap.add_argument('--jobs', type=int, default=3)
+    ap.add_argument('--door', action='store_true', help='旁边有门扇时的误停与漏检')
     args = ap.parse_args()
     with Pool(args.jobs) as pool:
+        if args.door:
+            kinds = [(m, 'fixed beams') for m in MOTIONS] + [('held', 'per frame')]
+            rows = pool.map(run_door, [(d, *k) for k in kinds for d in DOORS], chunksize=1)
+            for m, fit in kinds:
+                q = [r for r in rows if (r['motion'], r['fit']) == (m, fit)]
+                n, cuts = (sum(r[k] for r in q) for k in ('stopped', 'cuts'))
+                print(f'{m}, {fit}: stopped {n} of {cuts}, delay',
+                      sorted({r['delay_median_s'] for r in q}, key=str),
+                      'largest change', max(r['change_max_mm'] for r in q),
+                      max(r['change_max_deg'] for r in q))
+            return write('supervision_door.csv', DOOR_FIELDS, rows)
         out = pool.map(run, [(k, s) for k in ('slip', 'push', 'rigid') for s in (1, 2)],
                        chunksize=1)
-    with open(os.path.join(HERE, 'supervision_check.csv'), 'w', newline='') as f:
-        w = csv.DictWriter(f, fieldnames=FIELDS, restval='')
+    write('supervision_check.csv', FIELDS, [r for rows in out for r in rows])
+
+
+def write(name, fields, rows):
+    with open(os.path.join(HERE, name), 'w', newline='') as f:
+        w = csv.DictWriter(f, fieldnames=fields, restval='')
         w.writeheader()
-        w.writerows(r for rows in out for r in rows)
+        w.writerows(rows)
 
 
 if __name__ == '__main__':

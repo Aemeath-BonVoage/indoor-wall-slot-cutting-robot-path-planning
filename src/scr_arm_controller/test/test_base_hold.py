@@ -63,6 +63,18 @@ def test_a_new_hold_does_not_count_the_time_before_it(hold):
     assert steps_used(hold, [130.02, 130.04]) == [1, 1]
 
 
+def test_integer_in_the_parameter_file_is_accepted(ros_domain):
+    """参数文件里写 0（整数）表示不作监督，节点应当照常启动."""
+    rclpy.init(args=['--ros-args', '-p', 'hold.max_tip_error:=0', '-p', 'hold.max_lin:=1'],
+               domain_id=ros_domain)
+    h = BaseHold(mode='dob')
+    try:
+        assert h.max_tip_error == 0.0 and isinstance(h.max_tip_error, float)
+    finally:
+        h.shutdown()
+        rclpy.shutdown()
+
+
 def test_offset_is_in_the_body_frame_and_only_given_while_holding(hold):
     hold._on_odom(odom(100.0, x=1.0, yaw=math.pi / 2))
     assert hold.offset() is None

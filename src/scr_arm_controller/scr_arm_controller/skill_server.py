@@ -45,6 +45,7 @@ class SkillServer:
         self.log = sk.get_logger()
         self._motion_lock = threading.Lock()
         self._motion_goal = None
+        self._hold_goal = None          # hold_base 目标正在使用的那次保持（BaseHold.generation）
         sk.abort_requested = self._motion_cancel_requested
         sk.on_phase = self._publish_status
 
@@ -98,15 +99,20 @@ class SkillServer:
     def _run_motion(self, goal_handle, body, result):
         """执行一个运动类技能：互斥、取消、异常都在这里统一处理."""
         self._motion_goal = goal_handle
-        t0 = self.skills.sim_now()
+        t0, why = self.skills.sim_now(), None
         try:
             try:
-                ok = body(goal_handle.request, result)
+                ok = self.skills.clear_blade()  # 上一次切割中途停下时先退刀
+                if ok:
+                    ok = body(goal_handle.request, result)
+                else:
+                    why = 'the blade is still in the wall'
             except Exception as e:  # noqa: BLE001  技能异常按失败上报，不让服务器退出
                 self.log.error(f'技能执行异常: {e!r}')
                 self.skills.stop_robot()        # 不让异常之前的速度指令继续生效
-                result.message = repr(e)
-                ok = False
+                why, ok = repr(e), False
+            if why and hasattr(result, 'message'):
+                result.message = why
             if hasattr(result, 'duration'):
                 result.duration = self.skills.sim_now() - t0
             result.success = bool(ok)
@@ -187,6 +193,11 @@ class SkillServer:
                 # 估计停留在过期的数据上，残差不可信：不能按“残差可补偿”放行，交给行为树重新对位
                 res.message = f'stale measurements: {sk.servo_fault}'
                 return False
+            if not sk.estimator.u_known:
+                # 切割中打滑之后（hold_supervision），到站途中没有看到标记
+                res.message = 'position along the wall unknown'
+                sk.get_logger().error('沿墙位置未知，途中没有看到标记，需要重新对位')
+                return False
             # 到站（或未收敛）后立即定点保持，残差由 CutStation 测量并补偿
             sk.base_hold.enabled = sk.hold_base
             sk.base_hold.hold()
@@ -259,6 +270,8 @@ class SkillServer:
                         sk._visualize_cutting_result()
                 else:
                     ok = sk.run_points(pts, is_cut, g.point_duration)
+            if ok:
+                sk.blade_in_wall = False        # 轨迹的最后一段已经把刀片退到墙外
             sk.set_phase('idle', station=-1)
             res.message = ('done' if ok else
                            f'base left the hold position: {sk.hold_fault()}' if sk.hold_fault()
@@ -288,6 +301,10 @@ class SkillServer:
             sk.set_phase('arm')
             ok = sk.move_arm_for_approach(joint1=g.lift)
             sk.set_phase('idle')
+            # 收臂之后通常由 Nav2 移动底盘。精对位、到站之后留下的定点保持会与它争用 /cmd_vel，
+            # 底盘走不开；hold_base 目标正在使用的保持不动
+            if sk.base_hold.active and sk.base_hold.generation != self._hold_goal:
+                sk.base_hold.release()
             return ok
 
         return self._run_motion(goal_handle, body, RetractArm.Result())
@@ -298,7 +315,7 @@ class SkillServer:
         if not hold.active:
             hold.enabled = sk.hold_base
             hold.hold()
-        gen = hold.generation
+        gen = self._hold_goal = hold.generation
         res, max_err = HoldBase.Result(), 0.0
         while rclpy.ok() and not goal_handle.is_cancel_requested and hold.generation == gen:
             err = hold.error()
@@ -309,6 +326,7 @@ class SkillServer:
                 goal_handle.publish_feedback(fb)
             time.sleep(0.05)
         # 只释放本目标开始时的那次保持（之后的技能可能已经开始新的保持）
+        self._hold_goal = None
         if hold.generation == gen:
             drift = hold.release()
             if drift is not None:

@@ -95,21 +95,24 @@ flowchart LR
 ```
 Sequence
 ├─ LoadSlotPlan                       读规划；标记前的导航目标、墙面原点 u
+├─ RetractArm                         每次导航之前都先收臂，之前留下的定点保持随之解除
 ├─ RetryUntilSuccessful(2) ─ NavigateToPose(标记前 1.2 m)
 ├─ AlignToMarker  = Fallback[ FineAlign,
 │                             Sequence[CountRecovery, RetractArm, NavigateToPose(标记前), FineAlign] ]
 ├─ ForEachStation                     逐站写出 station_u / points / nav_leg …
 │   └─ Sequence
-│       ├─ Fallback[ ReachStation = Sequence[ IfThenElse(nav_leg → RetractArm, NavigateToPose), MoveToStation ],
-│       │            Sequence[CountRecovery, RetractArm, NavigateToPose(标记前), AlignToMarker, ReachStation] ]
-│       ├─ Parallel(1 成功即结束)[ HoldBase, RetryUntilSuccessful(2) ─ CutStation ]
+│       ├─ ReachWithRecovery = Fallback[
+│       │     ReachStation = Sequence[ IfThenElse(nav_leg → RetractArm, NavigateToPose), MoveToStation ],
+│       │     Sequence[CountRecovery, RetractArm, NavigateToPose(标记前), AlignToMarker, ReachStation] ]
+│       ├─ Fallback[ CutHolding = Parallel(1 成功即结束)[ HoldBase, CutStation ],
+│       │            Sequence[CountRecovery, ReachWithRecovery, CutHolding] ]
 │       └─ RecordStation
 └─ RetractArm
 ```
 
-到站失败时回到标记前重新对位，重新建立墙面原点后再到站：横移只用里程计外推沿墙位置，失败最可能的原因是估计已经不可信，重新看到标记是唯一能恢复绝对参照的办法。切割失败重试一次（重新测残差、重新执行本站全部点）。仍失败时整个任务失败，`ForEachStation` 把失败的停靠站与节点写进结果，例如 `station S2 failed (CutStation aborted: arm motion failed)`。单站任务的树（[`cutting_task.xml`](../../../src/scr_task/behavior_trees/cutting_task.xml)）结构相同但更短。
+到站失败时回到标记前重新对位，重新建立墙面原点后再到站：横移只用里程计外推沿墙位置，失败最可能的原因是估计已经不可信，重新看到标记是唯一能恢复绝对参照的办法。切割失败时重新到站，再重新测残差、执行本站全部点。早期的版本原地重试，也不计入恢复次数；切割中有了对定点保持的监督（[cutting_force](../cutting_force/README.md) 第 13 节）之后，失败可能意味着底盘已经离开本站，所以改为先重新到站。仍失败时整个任务失败，`ForEachStation` 把失败的停靠站与节点写进结果，例如 `station S2 failed (CutStation aborted: arm motion failed)`。单站任务的树（[`cutting_task.xml`](../../../src/scr_task/behavior_trees/cutting_task.xml)）结构相同但更短。
 
-行为树的结构用模拟技能节点测试（`test_behavior_trees`，11 项）：同名、同端口的模拟节点代替 action 客户端，按停靠站注入失败，检查调用次数、恢复计数、定点保持的启停与失败报告，不需要 ROS 通信。
+行为树的结构用模拟技能节点测试（`test_behavior_trees`，15 项）：同名、同端口的模拟节点代替 action 客户端，按停靠站注入失败，检查调用次数、恢复计数、定点保持的启停与失败报告，不需要 ROS 通信。
 
 **排查：每站耗时偏大 7 %。** 第一次 Gazebo 运行中各站耗时之和为 249 s，比原顺序程序多 16 s，而技能服务器日志中站间的额外开销只有约 0.15 s / 站。把记录器的真值轨迹（仿真时间）与 `StationRecord` 中的时间对照，发现到站与切割的时长一致，多出的部分全在“每站总耗时”里，且比例接近该次运行的墙钟 / 仿真时间之比（1.11）。根因：`nav2_behavior_tree::BtActionServer` 放在黑板上的 ROS 节点是另建的客户端节点，它的时钟不跟随 `/clock`（实测为墙钟），而计时节点用了它。改为把执行器节点自己的时钟（仿真时间）放到黑板上供计时使用后，各站耗时之和为 232.5 s（表 4.1）。
 

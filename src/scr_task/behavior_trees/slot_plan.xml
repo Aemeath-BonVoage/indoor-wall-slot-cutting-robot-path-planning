@@ -1,12 +1,14 @@
 <!--
-  多站开槽：导航到定位标记前 → 精对位（确定墙面原点）→ 逐站（到站 → 定点保持下切割 → 记录）。
+  多站开槽：收臂 → 导航到定位标记前 → 精对位（确定墙面原点）→ 逐站（到站 → 定点保持下切割 →
+  记录）。每次导航之前都先收臂：伸出的刀具不随底盘移动，之前留下的定点保持也由此解除。
 
   恢复策略：
   - 导航到标记：失败重试一次；
   - 精对位：失败则缩回机械臂、重新导航到标记前、再对位一次；
   - 到站：横移失败（未收敛且残差超出补偿范围）则回到标记前重新对位、重新建立墙面原点，
     再到站一次；
-  - 切割：失败（包括底盘离开保持点而中止）重试一次（重新测残差、重新执行本站全部点）。
+  - 切割：失败（包括底盘离开保持点而中止，此时刀片已经退出）则重新到站一次（到站失败时按上
+    一条处理），再重新测残差、执行本站全部点。
   仍失败则整个任务失败，执行器在结果中报告失败的停靠站与节点。
 
   按行程重新对位（realign_distance > 0 时）：去下一站前，若自上次接受标记更新以来的沿墙
@@ -20,6 +22,7 @@
                     plan="{plan}" marker_pose="{marker_pose}" standoff="{standoff}"
                     marker_u="{marker_u}" tool_offset="{tool_offset}"
                     station_count="{station_count}"/>
+      <RetractArm name="RetractBeforeDriving" lift="0.0"/>
       <RetryUntilSuccessful num_attempts="2">
         <NavigateToPose name="NavigateToMarker" goal="{marker_pose}"/>
       </RetryUntilSuccessful>
@@ -67,6 +70,33 @@
     </Sequence>
   </BehaviorTree>
 
+  <!-- 到站；失败时回到标记前重新对位、重新建立墙面原点，再到站一次 -->
+  <BehaviorTree ID="ReachWithRecovery">
+    <Fallback name="ReachWithRecovery">
+      <SubTree ID="ReachStation" __shared_blackboard="true"/>
+      <Sequence name="RealignAndRetry">
+        <CountRecovery station_count="{station_recoveries}" total_count="{recoveries}"/>
+        <RetractArm lift="0.0"/>
+        <NavigateToPose name="ReturnToMarker" goal="{marker_pose}"/>
+        <SubTree ID="AlignToMarker" __shared_blackboard="true"/>
+        <SubTree ID="ReachStation" __shared_blackboard="true"/>
+      </Sequence>
+    </Fallback>
+  </BehaviorTree>
+
+  <!-- 定点保持下切割本站全部点；切割结束或失败时保持随之停止 -->
+  <BehaviorTree ID="CutHolding">
+    <Parallel success_threshold="1" failure_threshold="1">
+      <HoldBase/>
+      <CutStation station="{station}" points="{station_points}"
+                  point_duration="{point_duration}" compensate="{compensate}"
+                  lateral_offset="{station_u}" standoff="{standoff}"
+                  tool_offset="{tool_offset}" wall_gap="0.0" return_home="false"
+                  cut_time="{cut_time}" clamped="{clamped}" sensed_lateral="{sensed_lateral}"
+                  sensed_standoff="{sensed_standoff}" sensed_yaw="{sensed_yaw}"/>
+    </Parallel>
+  </BehaviorTree>
+
   <!-- 按行程重新对位：横移回参考标记前（失败也继续，精对位自带重新导航的恢复）→ 精对位 -->
   <BehaviorTree ID="ScheduledRealign">
     <Sequence name="ScheduledRealign">
@@ -86,27 +116,15 @@
         <SubTree ID="ScheduledRealign" __shared_blackboard="true"/>
         <AlwaysSuccess/>
       </IfThenElse>
-      <Fallback name="ReachWithRecovery">
-        <SubTree ID="ReachStation" __shared_blackboard="true"/>
-        <Sequence name="RealignAndRetry">
+      <SubTree ID="ReachWithRecovery" __shared_blackboard="true"/>
+      <Fallback name="CutWithRecovery">
+        <SubTree ID="CutHolding" __shared_blackboard="true"/>
+        <Sequence name="ReturnAndCutAgain">
           <CountRecovery station_count="{station_recoveries}" total_count="{recoveries}"/>
-          <RetractArm lift="0.0"/>
-          <NavigateToPose name="ReturnToMarker" goal="{marker_pose}"/>
-          <SubTree ID="AlignToMarker" __shared_blackboard="true"/>
-          <SubTree ID="ReachStation" __shared_blackboard="true"/>
+          <SubTree ID="ReachWithRecovery" __shared_blackboard="true"/>
+          <SubTree ID="CutHolding" __shared_blackboard="true"/>
         </Sequence>
       </Fallback>
-      <Parallel success_threshold="1" failure_threshold="1">
-        <HoldBase/>
-        <RetryUntilSuccessful num_attempts="2">
-          <CutStation station="{station}" points="{station_points}"
-                      point_duration="{point_duration}" compensate="{compensate}"
-                      lateral_offset="{station_u}" standoff="{standoff}"
-                      tool_offset="{tool_offset}" wall_gap="0.0" return_home="false"
-                      cut_time="{cut_time}" clamped="{clamped}" sensed_lateral="{sensed_lateral}"
-                      sensed_standoff="{sensed_standoff}" sensed_yaw="{sensed_yaw}"/>
-        </RetryUntilSuccessful>
-      </Parallel>
       <RecordStation station="{station}" u_c="{u_c}" points="{station_points}"
                      move_dist="{move_dist}" nav_leg="{nav_leg}" station_start="{station_start}"
                      arrived_at="{arrived_at}" cut_time="{cut_time}" converged="{converged}"

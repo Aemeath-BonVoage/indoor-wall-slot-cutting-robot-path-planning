@@ -138,15 +138,25 @@ class WallMarkerServo:
                 return s
         return None
 
-    def wall_in_base(self, scan=None):
-        """仅用激光（缺省取最新一帧）拟合前方墙面 → base_link 中的墙面 dict，或 (None, 原因)."""
+    def plane_beams(self):
+        """底盘静止时，最近几帧激光中落在主平面上的光束，见 visual_servo.plane_beams."""
+        scans = self.scans
+        return vs.plane_beams([s.ranges for s in scans], scans[-1].angle_min,
+                              scans[-1].angle_increment) if scans else None
+
+    def wall_in_base(self, scan=None, beams=None):
+        """
+        仅用激光（缺省取最新一帧）拟合前方墙面 → (base_link 中的墙面 dict, None) 或 (None, 原因).
+
+        beams：只用这些光束（plane_beams）。
+        """
         s = scan or self.newest_scan()
         if s is None or not self._fresh(Time.from_msg(s.header.stamp)):
             return None, '激光数据过期'
         ranges = np.asarray(s.ranges, dtype=float)
         if self.range_noise > 0:
             ranges = ranges + self.rng.normal(0.0, self.range_noise, ranges.shape)
-        wall_l = vs.fit_wall(ranges, s.angle_min, s.angle_increment)
+        wall_l = vs.fit_wall(ranges, s.angle_min, s.angle_increment, beams=beams)
         if wall_l is None:
             return None, '前方未拟合到墙面'
         try:

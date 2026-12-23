@@ -4,10 +4,10 @@
 
 | 任务 action | 行为树 | 流程 |
 |---|---|---|
-| `/execute_slot_plan` | [`behavior_trees/slot_plan.xml`](behavior_trees/slot_plan.xml) | 读规划 → 导航到定位标记前 → 精对位（确定墙面原点）→ 逐站：（按行程重新对位到期时先回参考标记重新精对位）→ 到站（远站先 Nav2）→ 定点保持下切割 → 记录 → 机械臂缩回 |
-| `/execute_cutting_task` | [`behavior_trees/cutting_task.xml`](behavior_trees/cutting_task.xml) | 读任务 → 导航 → 精对位 → 定点保持下扫描与切割 |
+| `/execute_slot_plan` | [`behavior_trees/slot_plan.xml`](behavior_trees/slot_plan.xml) | 读规划 → 缩回机械臂 → 导航到定位标记前 → 精对位（确定墙面原点）→ 逐站：（按行程重新对位到期时先回参考标记重新精对位）→ 到站（远站先 Nav2）→ 定点保持下切割 → 记录 → 机械臂缩回 |
+| `/execute_cutting_task` | [`behavior_trees/cutting_task.xml`](behavior_trees/cutting_task.xml) | 读任务 → 缩回机械臂 → 导航 → 精对位 → 定点保持下扫描与切割 |
 
-恢复策略：导航失败重试一次；精对位失败则缩回机械臂、重新导航到标记前再对位；到站失败（未收敛且残差超出补偿范围）则回到标记前重新对位、重新建立墙面原点后再到站；切割失败重试一次。仍失败则任务失败，结果中的 `error` 给出失败的停靠站与节点（例如 `station S2 failed (CutStation aborted: arm motion failed)`）。
+恢复策略：导航失败重试一次；精对位失败则缩回机械臂、重新导航到标记前再对位；到站失败（未收敛且残差超出补偿范围）则回到标记前重新对位、重新建立墙面原点后再到站；切割失败（包括底盘离开保持点而中止）则重新到站、重新测量残差后再切一次，每次都计入恢复次数。仍失败则任务失败，结果中的 `error` 给出失败的停靠站与节点（例如 `station S2 failed (CutStation aborted: arm motion failed)`）。
 
 ## 节点
 
@@ -21,7 +21,9 @@
 | `CheckFlag` | 条件 | 布尔端口为 true 时成功 |
 | `RealignDue` | 条件 | 按行程重新对位：`since_fix + |move_dist| > threshold`（`threshold ≤ 0` 关闭）时成功，判定结果写到 `due` |
 
-`slot_plan.xml` 中的子树：`AlignToMarker`（精对位，失败时重新导航再对位）、`ReachStation`（到站）、`ScheduledRealign`（横移回参考标记前 → `AlignToMarker`）与 `ExecuteStation`（每站开始前由 `RealignDue` 决定是否先执行 `ScheduledRealign`）。黑板上的 `since_fix` 是自上次接受标记更新以来的沿墙里程计行程：`FineAlign` 成功时清零，`MoveToStation` 成功时取结果中的 `odom_since_fix`；`move_dist` 由 `ForEachStation` 给出。计划内的重新对位记入 `StationRecord.realigned`，不计入恢复次数。
+`slot_plan.xml` 中的子树：`AlignToMarker`（精对位，失败时重新导航再对位）、`ReachStation`（到站）、`ReachWithRecovery`（到站，失败时回标记重新对位后再到站）、`CutHolding`（定点保持下切割本站）、`ScheduledRealign`（横移回参考标记前 → `AlignToMarker`）与 `ExecuteStation`（每站开始前由 `RealignDue` 决定是否先执行 `ScheduledRealign`）。黑板上的 `since_fix` 是自上次接受标记更新以来的沿墙里程计行程：`FineAlign` 成功时清零，`MoveToStation` 成功时取结果中的 `odom_since_fix`；`move_dist` 由 `ForEachStation` 给出。计划内的重新对位记入 `StationRecord.realigned`，不计入恢复次数。
+
+每个 `NavigateToPose` 之前都有一次 `RetractArm`：精对位、到站之后定点保持仍在发布 `/cmd_vel`，收臂结束时技能服务器才解除它，否则会与 Nav2 争用底盘。
 
 ## 用法
 
@@ -59,4 +61,4 @@ colcon test --packages-select scr_task
 ```
 
 - `test_task_files`：对照实际的 11 站规划文件检查停靠位姿、空切点与单站任务解析；
-- `test_behavior_trees`：用同名、同端口的模拟技能节点运行两棵行为树，检查逐站执行、重新对位（恢复路径与按行程触发）、切割重试、Nav2 段与失败报告（不需要 ROS 通信）。
+- `test_behavior_trees`：用同名、同端口的模拟技能节点运行两棵行为树，检查逐站执行、重新对位（恢复路径与按行程触发）、切割重试、Nav2 段、导航之前是否收臂与失败报告（不需要 ROS 通信）。

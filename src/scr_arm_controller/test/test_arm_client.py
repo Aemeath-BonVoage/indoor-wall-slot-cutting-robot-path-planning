@@ -102,6 +102,25 @@ def test_goal_accepted_after_the_time_limit_is_cancelled(arm):
     assert fake.cancelled.wait(10.0)
 
 
+def test_abort_before_the_goal_is_acknowledged(arm):
+    """应答晚到时机械臂可能已经在动：等待应答期间的中止请求同样有效，目标在返回之前取消."""
+    fake, client = arm
+    fake.behaviour = 'slow_accept'
+    fake.cancelled.clear()
+    t0, seen = time.monotonic(), []
+
+    def should_abort():
+        seen.append(time.monotonic() - t0)
+        return seen[-1] > 0.2
+    client.should_abort = should_abort
+    try:
+        assert client.move_to_joints(HOME, duration=5.0) is False
+    finally:
+        client.should_abort = None
+    assert seen[0] < 0.2 and len(seen) < 60     # 应答之前就在检查，成立之后不再等到时限
+    assert fake.cancelled.wait(10.0)
+
+
 def test_abort_request_stops_the_wait(arm):
     fake, client = arm
     fake.behaviour = 'silent'
