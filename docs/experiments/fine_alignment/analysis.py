@@ -4,14 +4,16 @@
 
 1. 线性区离散闭环极点随 k·T 的变化（含一拍计算延迟与底盘速度环一阶滞后）；
 2. 蒙特卡洛闭环仿真：第一版（指数平滑 + 比例 / 最小速度 / 死区 + 1 cm / 1° 停止判据）
-   与本版（EKF + 平方根整形饱和律 + “容差内且静止”收敛判据），以及本版在标记间歇遮挡下；
+   与本版（EKF + 平方根整形饱和律 + “容差内且静止”收敛判据），本版在标记间歇遮挡下，
+   本版在 100 ms 控制周期下（Gazebo 各次运行的实际周期），以及交换到位保持时间的两种情形
+   （50 ms 保持 1.0 s、100 ms 保持 0.5 s），用来区分控制周期与保持时间的影响；
 3. 单次试验的时间响应。
 
 被控对象与 Gazebo 中一致的部分：全向底盘、速度环一阶滞后 τ = 1/20 s（scr_planar_move 的
 k_lin = 20）、激光 10 Hz、相机 30 Hz、测量延迟 50 ms；噪声水平取 Gazebo 实测量级。
 控制器、估计器、收敛判据直接调用 scr_arm_controller 中的同一份代码。
 
-  python3 docs/experiments/fine_alignment/analysis.py [--trials 200] [--out docs/experiments/fine_alignment]
+  python3 docs/experiments/fine_alignment/analysis.py [--trials 200] [--out <输出目录>]
 
 图使用 docs/figstyle 的样式（PDF + PNG）。
 """
@@ -92,8 +94,8 @@ class Plant:
 def rel(a, b):
     c, s = math.cos(a[2]), math.sin(a[2])
     ex, ey = b[0] - a[0], b[1] - a[1]
-    return c * ex + s * ey, -s * ex + c * ey, math.atan2(math.sin(b[2] - a[2]),
-                                                          math.cos(b[2] - a[2]))
+    dyaw = b[2] - a[2]
+    return c * ex + s * ey, -s * ex + c * ey, math.atan2(math.sin(dyaw), math.cos(dyaw))
 
 
 def meas_lidar(x, rng):
@@ -134,13 +136,13 @@ def run_v1(start, rng, T=0.1, t_max=50.0):
     return pl, trace
 
 
-def run_v2(start, rng, T=0.05, t_max=50.0, occlusion=None, kw=None):
-    """本版：EKF（里程计预测 + 延迟补偿）+ 平方根整形饱和律 + 收敛判据."""
+def run_v2(start, rng, T=0.05, t_max=50.0, occlusion=None, kw=None, settle=10):
+    """本版：EKF（里程计预测 + 延迟补偿）+ 平方根整形饱和律 + 收敛判据（连续 settle 个周期）."""
     kw = kw or {}
     pl = Plant(*start)
     ekf = WallEKF()
     ctrl = WallAlignController(dt=T, **kw)
-    mon = ConvergenceMonitor()
+    mon = ConvergenceMonitor(n_required=settle)
     last_odom, next_lidar, next_cam, trace = None, 0.0, 0.0, []
     u_known = False
     while pl.t < t_max:
@@ -202,10 +204,10 @@ def starts(n, seed=42):
 def summarize(rows):
     a = np.array(rows)
     pos = np.hypot(a[:, 0], a[:, 1])
-    return {'pos_mean_mm': pos.mean(), 'pos_std_mm': pos.std(), 'pos_p95_mm': np.percentile(pos, 95),
-            'pos_max_mm': pos.max(), 'lat_abs_mean_mm': np.abs(a[:, 1]).mean(),
-            'norm_abs_mean_mm': np.abs(a[:, 0]).mean(), 'yaw_abs_mean_deg': np.abs(a[:, 2]).mean(),
-            'time_mean_s': a[:, 3].mean()}
+    return {'pos_mean_mm': pos.mean(), 'pos_std_mm': pos.std(),
+            'pos_p95_mm': np.percentile(pos, 95), 'pos_max_mm': pos.max(),
+            'lat_abs_mean_mm': np.abs(a[:, 1]).mean(), 'norm_abs_mean_mm': np.abs(a[:, 0]).mean(),
+            'yaw_abs_mean_deg': np.abs(a[:, 2]).mean(), 'time_mean_s': a[:, 3].mean()}
 
 
 def main():
@@ -218,16 +220,26 @@ def main():
 
     # ---- 1. 极点
     kTs = np.linspace(0.01, 1.2, 240)
-    rho = [max(abs(closed_loop_poles(x))) for x in kTs]
     fig, ax = fs.subplots(1, 2, width='double', height=2.4,
                           gridspec_kw=dict(width_ratios=[1.6, 1]))
-    ax[0].plot(kTs, rho, color=fs.BLACK, lw=1.0)
+    for T, ls in ((0.05, '--'), (0.1, '-')):
+        ax[0].plot(kTs, [max(abs(closed_loop_poles(x, T))) for x in kTs], color=fs.BLACK, lw=1.0,
+                   ls=ls, label=f'T = {1e3 * T:.0f} ms' + (' (all runs)' if T == 0.1 else ''))
+    ax[0].legend(loc='lower right')
     ax[0].axhline(1.0, **fs.line('reference', lw=0.6))
     ax[0].text(1.18, 1.008, 'stability limit |z| = 1', ha='right', va='bottom', fontsize=7)
-    for kT, role, lab, ty in [(0.1, 'proposed', 'v2: k = 2 /s (kT = 0.1)', 1.06),
-                              (0.04, 'baseline', 'v1: k = 0.8 /s (kT = 0.08 at 10 Hz)', 1.13)]:
-        z = max(abs(closed_loop_poles(kT)))
+    for T, kT, role, lab, ty in [
+            (0.05, 0.1, 'proposed', 'v2: k = 2 /s at T = 50 ms', 1.06),
+            (0.1, 0.2, 'proposed', '', 0.0),
+            (0.1, 0.08, 'baseline', 'v1: k = 0.8 /s at T = 100 ms', 1.13)]:
+        z = max(abs(closed_loop_poles(kT, T)))
         ax[0].plot(kT, z, **fs.marker(role, ms=4))
+        if not lab:         # 同一控制律在实际周期下的位置
+            ax[0].annotate('at T = 100 ms', (kT, z), xytext=(0.33, z - 0.02), fontsize=7,
+                           color=fs.color(role), va='center', arrowprops=dict(
+                               arrowstyle='-', lw=0.5, color=fs.color(role), shrinkA=1, shrinkB=2,
+                               relpos=(0, 0.5)))
+            continue
         ax[0].annotate(lab, (kT, z), xytext=(0.2, ty), textcoords='data', fontsize=7,
                        color=fs.color(role), va='center',
                        arrowprops=dict(arrowstyle='-', lw=0.5, color=fs.color(role),
@@ -236,8 +248,8 @@ def main():
     ax[0].set_ylabel('Largest closed-loop pole magnitude |z|')
     th = np.linspace(0, 2 * np.pi, 200)
     ax[1].plot(np.cos(th), np.sin(th), color=fs.GREY, lw=0.6)
-    for kT, role in [(0.1, 'proposed'), (0.25, 'alt'), (0.5, 'alt2'), (0.9, 'alt3')]:
-        z = closed_loop_poles(kT)
+    for kT, role in [(0.2, 'proposed'), (0.35, 'alt'), (0.5, 'alt2'), (0.75, 'alt3')]:
+        z = closed_loop_poles(kT, 0.1)
         ax[1].plot(z.real, z.imag, ls='none', marker=fs.MARKER[role], ms=4, mfc='none',
                    mec=fs.color(role), mew=0.9, label=f'kT = {kT}')
     ax[1].set_aspect('equal', adjustable='datalim')
@@ -246,12 +258,14 @@ def main():
     ax[1].set_xlabel('Re z')
     ax[1].set_ylabel('Im z')
     ax[1].legend(loc='center left', bbox_to_anchor=(1.0, 0.5))
-    fs.panel_labels(ax, ['Largest pole vs. gain', 'Closed-loop poles (z-plane)'])
+    fs.panel_labels(ax, ['Largest pole vs. gain', 'Closed-loop poles, T = 100 ms'])
     fs.save(fig, os.path.join(args.out, 'fig_poles.png'))
-    pole_rows = [{'kT': kT, 'k_per_s': kT / 0.05,
-                  'poles': ' '.join(f'{z:.3f}' for z in closed_loop_poles(kT)),
-                  'max_abs': max(abs(closed_loop_poles(kT)))}
-                 for kT in (0.05, 0.1, 0.25, 0.5, 0.75, 1.0)]
+    pole_rows = [{'T_ms': 1e3 * T, 'kT': kT, 'k_per_s': round(kT / T, 3),
+                  'poles': ' '.join(f'{z:.3f}' for z in closed_loop_poles(kT, T)),
+                  'max_abs': max(abs(closed_loop_poles(kT, T)))}
+                 for T, kTs_T in ((0.05, (0.04, 0.05, 0.1, 0.25, 0.5, 0.75, 1.0)),
+                                  (0.1, (0.1, 0.2, 0.5, 0.75)))
+                 for kT in kTs_T]
 
     # ---- 2. 蒙特卡洛
     rng_master = 7
@@ -262,13 +276,17 @@ def main():
 
     results = {}
     for name, fn in [('v1', lambda s, r: run_v1(s, r)), ('v2', lambda s, r: run_v2(s, r)),
-                     ('v2_occlusion', lambda s, r: run_v2(s, r, occlusion=occl))]:
+                     ('v2_occlusion', lambda s, r: run_v2(s, r, occlusion=occl)),
+                     ('v2_100ms', lambda s, r: run_v2(s, r, T=0.1)),
+                     ('v2_hold_1.0s', lambda s, r: run_v2(s, r, settle=20)),
+                     ('v2_100ms_hold_0.5s', lambda s, r: run_v2(s, r, T=0.1, settle=5))]:
         rows = []
         for i, s in enumerate(S):
             pl, _ = fn(s, np.random.default_rng(rng_master + i))
             rows.append(final_errors(pl))
         results[name] = rows
-    summary = [dict(case=k, n=len(v), **{kk: round(float(vv), 3) for kk, vv in summarize(v).items()})
+    summary = [dict(case=k, n=len(v),
+                    **{kk: round(float(vv), 3) for kk, vv in summarize(v).items()})
                for k, v in results.items()]
     with open(os.path.join(args.out, 'sim_summary.csv'), 'w', newline='') as f:
         w = csv.DictWriter(f, fieldnames=list(summary[0].keys()))

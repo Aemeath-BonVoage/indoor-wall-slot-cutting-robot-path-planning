@@ -85,7 +85,8 @@ def main():
     a = {k: np.array([r[k] for r in rows]) for k in rows[0]}
     for k in ('tag_dx_mm', 'tag_dy_mm', 'blob_dy_mm', 'wall_dd_mm', 'wall_dphi_deg'):
         v = a[k][np.isfinite(a[k])]
-        print(f'{k:14s} mean {v.mean():+.3f}  std {v.std():.3f}  max|.| {np.abs(v).max():.3f}  n {len(v)}')
+        print(f'{k:14s} mean {v.mean():+.3f}  std {v.std():.3f}  max|.| {np.abs(v).max():.3f}  '
+              f'n {len(v)}')
     node.destroy_node()
     rclpy.shutdown()
 
