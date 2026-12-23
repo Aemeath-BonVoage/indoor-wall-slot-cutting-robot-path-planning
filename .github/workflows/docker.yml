@@ -62,7 +62,7 @@ jobs:
       - name: Test suite inside the container
         run: |
           docker compose -f docker/docker-compose.yml run --rm -T sim \
-            bash -c "colcon test --event-handlers console_cohesion+ && colcon test-result --verbose"
+            bash -c "colcon test --executor sequential --event-handlers console_cohesion+ && colcon test-result --verbose"
 
       # Starts Gazebo, Nav2 and the task layer without a window. A camera frame
       # shows that Gazebo renders under Xvfb; the task action shows that Nav2 and

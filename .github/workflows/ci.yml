@@ -33,5 +33,6 @@ jobs:
         run: |
           source /opt/ros/humble/setup.bash
           source install/setup.bash
-          colcon test --event-handlers console_cohesion+
+          # One package at a time: some tests run a small real-time simulation.
+          colcon test --executor sequential --event-handlers console_cohesion+
           colcon test-result --verbose
