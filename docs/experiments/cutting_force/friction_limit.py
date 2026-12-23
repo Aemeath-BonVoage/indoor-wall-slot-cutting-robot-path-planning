@@ -130,6 +130,8 @@ def gazebo():
         for d in sorted(glob.glob(os.path.join(HERE, 'runs',
                                                f'{RUNS.get(case, case)}_joint_s[0-9]'))):
             run = os.path.basename(d)
+            if not glob.glob(os.path.join(d, 'tool_trace.csv*')):       # 还在进行的运行
+                continue
             seed = ga.split_name(run)[2]
             c = [dict(x, case=case) for x in ic.gazebo_cuts(run)]
             path = os.path.join(d, 'summary.yaml')

@@ -60,12 +60,15 @@ t_settle = 4.40 s，v_strafe = 0.0945 m/s，t_point = 2.034 s
 
 ### 相关工作
 
-- **移动机械臂的底座位置规划**。可达性图（Zacharias et al. 2007）与逆可达性图（Vahrenkamp et al. 2013）解决“为一个任务选底座位置”；Xu et al.（2021）对多托盘拣选求最少的底座位置序列；MoboTSP（Adrian & Pham 2020）先把目标聚类成底座位置、再排序，以减少底座移动和执行时间。这些工作都把**任务点视为给定**，只选底座位置和顺序。本项目的不同之处是任务（槽线）本身可选：在合规走法中挑一条让底座位置更少、机械臂点更少的。
+- **移动机械臂的底座位置规划**。可达性图（Zacharias et al. 2007）与逆可达性图（Vahrenkamp et al. 2013）解决“为一个任务选底座位置”；Xu et al.（2021）对多托盘拣选求最少的底座位置序列；MoboTSP（Adrian & Pham 2020）先把目标聚类成底座位置、再排序，以减少底座移动和执行时间。这些工作都把**任务点视为给定**，只选底座位置和顺序；Paus et al.（2017）为覆盖给定表面，同时选底座位姿与各自的末端轨迹。本项目的任务（槽线）本身可选：在合规走法中挑一条让底座位置更少、机械臂点更少的。
+- **由系统决定槽线走向**。德国专利申请 DE19823756A1（1998 年提出）已写到由机器人检测线盒标记并算出线盒之间的连接，没有给出算法；中国申请 CN112906122A（2021 年公开）由插座、开关位置求满足间距与走向要求的最短布线，再得到开槽方案；CN123169142A（2026 年 11 月 27 日公开）用最小生成树或动态规划选槽线，目标是槽长与槽段数惩罚之和，作业工位在选线之后另行划分。三者都没有把停靠站与执行时间计入选线。检索范围与其他前例见[技术报告 1.3 节](../../report/README.md#13-相关工作)。
 - **建筑机器人**。In situ Fabricator（Giftthaler et al. 2017；Dörfler et al. 2016）在建筑现场逐站完成砌筑等任务，同样受限于“底座每停一次只能覆盖一块工作区”，其工作区划分在给定设计上进行。
-- **直角布线**。VLSI 中的 Lee 迷宫布线（Lee 1961）及其带转弯代价的扩展、Hightower 线搜索（Hightower 1969）、障碍物间的最少弯直角路径（Lee, Yang & Wong 1996）和正交连接线布线（Wybrow et al. 2009）。本项目的分段 A* 属于这一类，但开槽规范中“弯曲半径要求两侧直段足够长”“横槽最长 50 cm”是整段属性，逐格的 Lee 布线无法表达；下文把 Lee 布线作为经典基线对照。
+- **直角布线**。VLSI 中的 Lee 迷宫布线（Lee 1961）及其带转弯代价的扩展、Hightower 线搜索（Hightower 1969）、障碍物间的最少弯直角路径（Lee, Yang & Wong 1996）和正交连接线布线（Wybrow et al. 2009）。以整段直线为边并限制段长的单条路线搜索也有现成做法：对段长设上下限并逐条求到最优的直角管路（Belov et al. 2017），带最小段长的直角最短路（Maßberg & Nieberg 2013；Ahrens 2020），船舶管路中把弯头连同所需直段作为一条边（Ando & Kimura 2012）。本项目的分段 A* 属于这一类，增加的是开槽规则：“弯曲半径要求两侧直段足够长”“横槽最长 50 cm”是整段属性，逐格的 Lee 布线无法表达；下文把 Lee 布线作为经典基线对照。
 - **集合覆盖选底座位置**。Nguyen, Adrian & Pham（2023）把“用最少的底座位置覆盖全部目标”写成最小集合覆盖，再对底座位置与各簇内的动作排序，并在移动机械臂钻孔实验中验证。它同样以给定的目标点为输入、以停靠次数为目标；本项目的停靠站问题是它在一维墙面上的特例，因此把它作为已发表基线单独比较（见 [已发表基线](#已发表基线最小集合覆盖--扫掠)）。
 - **沿墙停靠站的动态规划**。Shohet、Rosenfeld 与 Warszawski（1994）为内墙喷涂机器人安排房间内的停靠站，用动态规划权衡新增的覆盖面与安装、移动、转弯的代价，房间之间按旅行商问题排序。本文的窗口划分属于同一类方法；对象不同：这里是连续的槽线，窗口边界会把横段切断、增加机械臂点，这一代价计入目标，并给出每面墙的下界。
 - **区间覆盖**。用最少的定长区间覆盖直线上的点集（或区间并集），从左到右贪心是精确的，这是经典结论；现有的贪心划分与本文停靠站数的下界都用了它。
+- **逐例下界**。由松弛得到下界、方案达到下界即证明最优，是运筹学的常规做法，也已用于传感器布置（Bottino & Laurentini 2011）与底座位置数（Spensieri et al. 2025）。本文增加的是针对“选线 + 站位”与这一时间模型的具体下界。
+- **曲线交叉的奇偶条件**。端点固定的两条曲线交叉次数的奇偶由端点位置决定，是平面图理论中的已知结论（Hanani–Tutte 定理；Schaefer 2013）。带奇偶状态的图搜索也有前例（Wang et al. 2023）。第二阶段的无解证明把两者合起来：求出每条槽在规范约束下能取到的全部类别，再检查组合。用完备求解器证明带规则的多网布线无解在芯片布线中早已有之（Han et al. 2015），本项目没有使用这类求解器，所以有 55 面墙只能标为未知。
 
 ### 站感知选线：窗口格上的列代价
 
@@ -378,7 +381,7 @@ t_settle = 4.40 s，v_strafe = 0.0945 m/s，t_point = 2.034 s
 
 ### 无解证明
 
-`multi_route.RouteClasses`。高度带是一个平面区域，两条槽不能相交，线盒的位置因此带来与规则无关的限制。从每个端点向上引一条射线到带外，记 c_ab 为槽 a 横穿“槽 b 两个端点的射线”的次数（模 2）。把每条槽连同它两端的射线看成连接边界上两点的曲线，两条曲线交点数的奇偶等于四个落点是否交错（J_ab = 1 为交错）。所以两条不相交的槽必须满足
+`multi_route.RouteClasses`。高度带是一个平面区域，两条槽不能相交，线盒的位置因此带来与规则无关的限制。这一限制的奇偶条件是已知结论（Schaefer 2013），这里把它与规范约束下的可达类别结合起来。从每个端点向上引一条射线到带外，记 c_ab 为槽 a 横穿“槽 b 两个端点的射线”的次数（模 2）。把每条槽连同它两端的射线看成连接边界上两点的曲线，两条曲线交点数的奇偶等于四个落点是否交错（J_ab = 1 为交错）。所以两条不相交的槽必须满足
 
 ```
 c_ab + c_ba ≡ J_ab (mod 2)
@@ -593,6 +596,16 @@ python3 src/scr_planner/scripts/plan_wall_slots.py src/scr_planner/config/wall_t
 - Shohet, I. M., Rosenfeld, Y., Warszawski, A. An intelligent task-planning system for autonomous interior-robots. *Proc. 11th ISARC* (Automation and Robotics in Construction XI), pp. 305–312, 1994. doi:10.1016/B978-0-444-82044-0.50045-X.
 - Wybrow, M., Marriott, K., Stuckey, P. J. Orthogonal connector routing. *Graph Drawing (GD 2009)*, LNCS 5849, 2010.
 - McMurchie, L., Ebeling, C. PathFinder: a negotiation-based performance-driven router for FPGAs. *Proc. ACM FPGA*, 1995.
+- Maßberg, J., Nieberg, T. Rectilinear paths with minimum segment lengths. *Discrete Applied Mathematics*, 161(12): 1769–1775, 2013.
+- Belov, G., Czauderna, T., Dzaferovic, A., Garcia de la Banda, M., Wybrow, M., Wallace, M. An optimization model for 3D pipe routing with flexibility constraints. *CP 2017*, LNCS 10416: 321–337, 2017.
+- Bottino, A., Laurentini, A. A nearly optimal algorithm for covering the interior of an art gallery. *Pattern Recognition*, 44(5): 1048–1056, 2011.
+- Wang, X., Sahin, A., Bhattacharya, S. Coordination-free multi-robot path planning for congestion reduction using topological reasoning. *Journal of Intelligent & Robotic Systems*, 108(3): 50, 2023.
+- Han, K., Kahng, A. B., Lee, H. Evaluation of BEOL design rule impacts using an optimal ILP-based detailed router. *DAC*, 2015.
+- Ahrens, M. *Efficient Algorithms for Routing a Net Subject to VLSI Design Rules*. Dissertation, University of Bonn, 2020.
+- Ando, Y., Kimura, H. An automatic piping algorithm including elbows and bends. *Journal of the Japan Society of Naval Architects and Ocean Engineers*, 15: 219–226, 2012.
+- Schaefer, M. Toward a theory of planarity: Hanani–Tutte and planarity variants. *Journal of Graph Algorithms and Applications*, 17(4): 367–440, 2013.
+- Spensieri, D., Åblad, E., Salman, R., Carlson, J. S. A unified sampling method for optimal feature coverage and robot placement. *Robotics and Computer-Integrated Manufacturing*, 93: 102932, 2025.
+- Paus, F., Kaiser, P., Vahrenkamp, N., Asfour, T. A combined approach for robot placement and coverage path planning for mobile manipulation. *IROS*, 2017.
 - Zacharias, F., Borst, C., Hirzinger, G. Capturing robot workspace structure: representing robot capabilities. *IROS*, 2007.
 - Vahrenkamp, N., Asfour, T., Dillmann, R. Robot placement based on reachability inversion. *ICRA*, 2013.
 - Xu, et al. Planning a minimum sequence of positions for picking parts from multiple trays using a mobile manipulator. *IEEE Access*, 2021.

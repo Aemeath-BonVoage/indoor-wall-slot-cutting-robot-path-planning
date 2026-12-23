@@ -11,7 +11,8 @@
 
 刀尖偏移的定义与离线仿真相同：底盘相对“本站机械臂轨迹开始时刻”的位姿变化折算到刀尖
 （底盘前方 0.735 m，即真实切到槽深时刀尖的位置）处的位移，沿墙与进深两个方向合成。
-它只反映底盘的运动；机械臂自身的变形体现在刀尖槽线误差（真实刀尖位置到规划槽线的距离）里。
+它只反映底盘的运动，不含机械臂自身的让位；含机械臂的刀尖偏移由 tip_with_arm() 从真实刀尖
+位置与关节参考值（arm_state.csv）求出。
 """
 import argparse
 import csv
@@ -71,6 +72,28 @@ def tip_deviation(trace):
         # 面向墙面时逆时针转动使刀尖向左（−u）移动
         dev[k] = ((pose[0] - ref[0] - TIP_X * dyaw) * 1e3, (pose[1] - ref[1]) * 1e3,
                   math.degrees(dyaw))
+    return dev
+
+
+def tip_with_arm(trace, arm):
+    """
+    含机械臂让位的刀尖偏移 (沿墙 mm, 进深 mm)；不在停靠站上的样本为 nan.
+
+    真实刀尖位置减去关节参考值给出的行程（joint2 沿墙，joint3 伸缩，伸出为负），再减去本站
+    轨迹开始时刻的值：底盘的运动与各关节对参考值的偏差都包含在内。
+    """
+    t, ta = (np.array([float(r['t']) for r in x]) for x in (trace, arm))
+    q2, q3 = (np.interp(t, ta, [float(r[k]) for r in arm]) for k in ('ref_joint2', 'ref_joint3'))
+    pos = np.column_stack([[float(r['u']) for r in trace] - q2,
+                           [float(r['depth']) for r in trace] + q3])
+    dev, cur = np.full((len(trace), 2), np.nan), None
+    for k, r in enumerate(trace):
+        st = int(r['station'])
+        if st < 0 or r['phase'] not in ('move', 'cut'):
+            continue
+        if st != cur:
+            cur, ref = st, pos[k]
+        dev[k] = (pos[k] - ref) * 1e3
     return dev
 
 

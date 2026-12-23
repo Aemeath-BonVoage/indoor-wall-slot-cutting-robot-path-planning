@@ -93,7 +93,7 @@ def step_tests(fs, out):
     rows, traces = [], {}
     for path in sorted(glob.glob(os.path.join(HERE, 'runs', 'step', '*.csv'))):
         name = os.path.basename(path)[:-4]
-        if name.startswith('wheels_'):
+        if name.startswith('wheels'):
             continue
         mode, w, limits = step_case(name)
         a, tip = load_step(path)
@@ -256,6 +256,33 @@ def cut_statistics(runs, after=3.0):
     return rows
 
 
+def tip_table(runs):
+    """逐刀的刀尖偏移峰值：只计底盘运动，与含机械臂让位（tip_with_arm）两种算法."""
+    cuts = {}
+    for d in runs:
+        trace, arm = (sm.read_csv(os.path.join(d, n)) for n in ('tool_trace.csv', 'arm_state.csv'))
+        if arm is None:
+            continue
+        cfg = split_name(os.path.basename(d))[0]
+        base, full = sm.tip_deviation(trace), sm.tip_with_arm(trace, arm)
+        for _, a, b, o in sm.cut_runs(trace):
+            cuts.setdefault((cfg, o), []).append((
+                np.nanmax(np.hypot(base[a:b, 0], base[a:b, 1])),
+                np.nanmax(np.hypot(full[a:b, 0], full[a:b, 1])),
+                np.nanmax(np.abs(full[a:b, 0])), np.nanmax(np.abs(full[a:b, 1]))))
+    rows = []
+    for (cfg, o), v in sorted(cuts.items()):
+        v = np.array(v)
+        rows.append(dict(config=cfg, orientation='horizontal' if o == 'h' else 'vertical',
+                         cuts=len(v), base_only_peak_mean_mm=r(v[:, 0].mean(), 2),
+                         base_only_peak_max_mm=r(v[:, 0].max(), 2),
+                         tip_peak_mean_mm=r(v[:, 1].mean(), 2),
+                         tip_peak_max_mm=r(v[:, 1].max(), 2),
+                         tip_along_max_mm=r(v[:, 2].max(), 2),
+                         tip_depth_max_mm=r(v[:, 3].max(), 2)))
+    return rows
+
+
 def station_tests(fs, out):
     runs = sorted(d for d in glob.glob(os.path.join(HERE, 'runs', '*_s[0-9]'))
                   if os.path.exists(os.path.join(d, 'summary.yaml')))
@@ -280,6 +307,7 @@ def station_tests(fs, out):
         summary.append(s)
     write_csv(os.path.join(out, 'station_summary.csv'), summary)
     write_csv(os.path.join(out, 'station_cuts.csv'), cut_statistics(runs))
+    write_csv(os.path.join(out, 'station_tip.csv'), tip_table(runs))
 
     fig, ax = fs.subplots(1, 3, width='double', height=2.5)
     ref = os.path.join(HERE, 'runs', 'dobff_f5.5_joint_s1')

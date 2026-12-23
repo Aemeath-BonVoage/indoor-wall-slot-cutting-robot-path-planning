@@ -151,7 +151,7 @@ def _timing_case(path):
 
 def timing(pool):
     paths = [p for p in sorted(glob.glob(os.path.join(HERE, 'runs', 'step', '*.csv')))
-             if not os.path.basename(p).startswith('wheels_')]
+             if not os.path.basename(p).startswith('wheels')]
     rows = pool.map(_timing_case, paths)
     num = [k for k in rows[0] if k not in ('case', 'peak_mm')]
     write_csv('loop_timing.csv', rows + [
