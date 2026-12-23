@@ -1193,6 +1193,7 @@ class CuttingSkills(Node):
                     self.estimator.u_known = False
                 # 切割期间没有更新墙面估计。打滑之后新的激光与它相差太大，下一次到站时会被逐帧拒收，
                 # 所以先用一组测量重新确定离墙距离与朝向
+                self.wait_base_stopped()
                 self.measure_residual(0.0)
 
     def hold_fault(self):
@@ -1234,6 +1235,27 @@ class CuttingSkills(Node):
             if self.blade_in_wall:
                 self.get_logger().error('退刀没有完成，刀片可能还在墙里')
         return not self.blade_in_wall
+
+    def wait_base_stopped(self, window=0.5, timeout=10.0):
+        """
+        等底盘在定点保持下停稳：window 秒内相对保持点的偏差变化不超过 0.5 mm、0.05°.
+
+        被推开的底盘要几秒才回到保持点，退刀结束时可能还在移动；这时对几帧激光取平均，得到的是
+        途中的离墙距离。超过 timeout 秒仍未停稳时只告警，由重新到站时的检查决定能否继续。
+        """
+        begin = since = self.sim_now()
+        ref = self.base_hold.offset()
+        while ref is not None and self.sim_now() - since < window:
+            self.sleep_sim(0.05)
+            now, e = self.sim_now(), self.base_hold.offset()
+            if e is None or self.abort_requested():
+                return
+            if (math.hypot(e[0] - ref[0], e[1] - ref[1]) > 5e-4
+                    or abs(e[2] - ref[2]) > math.radians(0.05)):
+                ref, since = e, now
+            if now - begin > timeout:
+                self.get_logger().warn('退刀之后底盘没有停稳')
+                return
 
     def withdraw_blade(self):
         """从当前位置只沿伸缩轴把刀片退出墙面，返回是否到位."""

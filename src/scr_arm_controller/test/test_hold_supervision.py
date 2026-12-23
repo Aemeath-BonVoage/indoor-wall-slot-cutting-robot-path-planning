@@ -108,13 +108,17 @@ class FakeArm:
 
     def __init__(self):
         self.should_abort = lambda: False
-        self.cycles, self.moves, self.stuck = 0, [], False
+        self.cycles, self.moves, self.stuck, self.stopped = 0, [], False, None
 
     def follow_points(self):
         for self.cycles in range(1, 101):
             if self.should_abort():
+                self.stopped = self.cycles
                 return False
         return True
+
+    def wait(self, _duration):
+        self.cycles += 1
 
     def wait_arm_state(self):
         return 0.0, [0.3, 0.02, 0.11, 1.57]
@@ -130,7 +134,8 @@ def skills(offset, psi=lambda k: 0.0, limit=0.05, last_scan=1000, last_odom=1000
     arm = FakeArm()
     sk = SimpleNamespace(
         arm_controller=arm, abort_requested=lambda: False, approach_joint3=-0.05,
-        sim_now=lambda: 0.1 * arm.cycles, estimator=SimpleNamespace(u_known=True),
+        sim_now=lambda: 0.1 * arm.cycles, sleep_sim=arm.wait,
+        estimator=SimpleNamespace(u_known=True),
         align_cfg={'stale_wall_stop': 0.6, 'stale_abort': 2.0}, blade_in_wall=False,
         servo=SimpleNamespace(
             plane_beams=lambda: None, newest_scan=lambda: scans_seen[min(arm.cycles, last_scan)],
@@ -142,7 +147,8 @@ def skills(offset, psi=lambda k: 0.0, limit=0.05, last_scan=1000, last_odom=1000
     scans_seen = [SimpleNamespace(k=k) for k in range(101)]
     sk.base_hold = FakeHold(limit, lambda: offset(min(arm.cycles, last_odom)),
                             lambda: 0.1 * min(arm.cycles, last_odom))
-    for name in ('_cut_abort', 'withdraw_blade', 'clear_blade', 'hold_supervision', 'hold_fault'):
+    for name in ('_cut_abort', 'withdraw_blade', 'clear_blade', 'hold_supervision', 'hold_fault',
+                 'wait_base_stopped'):
         setattr(sk, name, getattr(CuttingSkills, name).__get__(sk))
     return sk
 
@@ -169,7 +175,7 @@ def cut(sk):
 def test_cut_is_stopped_and_the_blade_withdrawn(offset, psi, last_cycle, reason):
     sk = skills(offset, psi)
     assert not cut(sk)
-    assert sk.arm_controller.cycles == last_cycle and reason in sk.hold_fault()
+    assert sk.arm_controller.stopped == last_cycle and reason in sk.hold_fault()
     # 只有伸缩轴退回，其余关节停在原处；监督只在切割期间有效
     assert sk.arm_controller.moves == [[0.3, 0.02, -0.05, 1.57]] and not sk.blade_in_wall
     assert not sk.arm_controller.should_abort()
@@ -185,8 +191,18 @@ def test_cut_ends_when_the_base_can_no_longer_be_watched(lost, offset, psi, reas
     # 第 40 个周期起没有新数据，底盘随后离开保持点：最后一帧看不出来
     sk = skills(offset, psi, **{lost: 40})
     assert not cut(sk)
-    assert 60 <= sk.arm_controller.cycles <= 62 and reason in sk.hold_fault()
+    assert 60 <= sk.arm_controller.stopped <= 62 and reason in sk.hold_fault()
     assert len(sk.arm_controller.moves) == 1
+
+
+@pytest.mark.parametrize('offset, measured_after', [
+    (lambda k: max(0.0, 0.06 - 0.0015 * (k - 40)), 80),             # 被推开，4 s 后回到保持点
+    (lambda k: 0.06 + 0.01 * (k % 2), 140)])                        # 一直停不下来：10 s 后不再等
+def test_the_wall_is_measured_again_after_the_base_has_stopped(offset, measured_after):
+    sk = skills(lambda k: (0.002 if k < 40 else offset(k), 0.0, 0.0))
+    assert not cut(sk) and sk.arm_controller.stopped == 40
+    assert sk.remeasured == [False]
+    assert measured_after < sk.arm_controller.cycles <= measured_after + 6
 
 
 def test_failed_withdrawal_is_repeated_before_anything_else_moves():
