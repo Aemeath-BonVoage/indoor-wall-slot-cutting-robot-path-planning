@@ -1,6 +1,6 @@
-# 带切割力的切割参数（技能服务器 task_skills 的节点参数 arm_motion.* 与 hold.*）：进给由切割力
-# 模型给出上限，定点保持用扰动观测器 + 切削力前馈。默认配置（arm_motion.yaml，空切、进给
-# 0.05 m/s、比例保持）不变；需要时显式选用本文件：
+# 带切割力的切割参数：节点 /task_skills 的 arm_motion.* 与节点 /base_hold 的 hold.*，所以写在
+# /** 一节下。进给由切割力模型给出上限，定点保持用扰动观测器 + 切削力前馈。默认配置
+# （arm_motion.yaml：空切、进给 0.05 m/s；扰动观测器、无前馈）不变；需要时显式选用本文件：
 #   ros2 launch scr_bringup sim_nav.launch.py arm_motion_params:=<本文件> \
 #       cutting_force:=true base_max_ang_accel:=75 \
 #       cutting_force_params:="apply_to=base;engagement=topic;tip_offset=0.2044"
