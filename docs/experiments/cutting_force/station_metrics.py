@@ -56,13 +56,16 @@ def tip_deviation(trace):
     """
     每个样本的刀尖偏移 (沿墙 mm, 进深 mm, 朝向 deg)；不在停靠站上的样本为 nan.
 
-    参考位姿取每站机械臂轨迹开始时（该站第一个 move / cut 阶段的样本）的底盘真值。
+    参考位姿取每次到站后机械臂轨迹开始时（第一个 move / cut 阶段的样本）的底盘真值；
+    中止之后回到同一站重切，参考位姿重新取。
     """
     n = len(trace)
     dev = np.full((n, 3), np.nan)
     ref, cur = None, None
     for k, r in enumerate(trace):
         st = int(r['station'])
+        if st < 0:
+            cur = None
         if st < 0 or r['phase'] not in ('move', 'cut'):
             continue
         pose = (float(r['base_u']), float(r['base_d']), float(r['base_yaw']))
@@ -89,6 +92,8 @@ def tip_with_arm(trace, arm):
     dev, cur = np.full((len(trace), 2), np.nan), None
     for k, r in enumerate(trace):
         st = int(r['station'])
+        if st < 0:
+            cur = None
         if st < 0 or r['phase'] not in ('move', 'cut'):
             continue
         if st != cur:
@@ -115,6 +120,8 @@ def run_metrics(run):
     on = ~np.isnan(mag)
     out.update(tip_peak_all_mm=float(mag[on].max()), yaw_peak_deg=float(np.abs(dev[on, 2]).max()))
     runs = cut_runs(trace)
+    if not runs:            # 第一刀还没有下到深度就中止
+        return out
     for key, name in (('h', 'horizontal'), ('v', 'vertical')):
         idx = np.concatenate([np.arange(a, b) for _, a, b, o in runs if o == key] or [[]])
         idx = idx.astype(int)

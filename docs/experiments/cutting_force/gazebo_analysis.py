@@ -252,7 +252,8 @@ def cut_statistics(runs, after=3.0):
                 row.update({f'{key}_cuts': len(v), f'{key}_peak_mean_mm': r(np.mean(v), 2),
                             f'{key}_peak_std_mm': r(np.std(v), 2),
                             f'{key}_peak_max_mm': r(np.max(v), 2)})
-        rows.append(row)
+        if len(row) > 1:        # 没有切成一刀的配置不列
+            rows.append(row)
     return rows
 
 

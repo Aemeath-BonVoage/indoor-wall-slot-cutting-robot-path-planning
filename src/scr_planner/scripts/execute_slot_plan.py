@@ -17,6 +17,9 @@ summary.yaml（字段与早期版本相同，另增 recoveries、realigned、sin
                                            [--no-compensation] [--max-strafe=1.5] [--bt=<xml>]
                                            [--realign-distance=0.3]
 
+退出码：0 全部完成，1 有停靠站没有完成，3 一站也没有完成。后两种情况同样写出各条轨迹与
+summary.yaml（error 为原因）；一站也没有完成时没有 stations.csv。
+
 --realign-distance：无标记更新的沿墙行程超过该值（米）时先回参考标记重新对位；
 不给出时用执行器参数 realign_distance，负值关闭。
 
@@ -105,6 +108,7 @@ class SlotRecorder:
         self._t_fine = None         # 细粒度仿真时间：/ground_truth/odom 的消息头（50 Hz）
         self._base = None
         self._t_goal = None
+        self.recoveries = 0         # 整个任务的恢复次数（反馈中的累计值）
         self._lock = threading.Lock()
         qos = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.marker_pub = self.node.create_publisher(
@@ -295,6 +299,7 @@ class SlotRecorder:
 
         def on_feedback(msg):
             fb = msg.feedback
+            self.recoveries = fb.recoveries
             key = (fb.station, fb.phase)
             if key != last[0]:
                 last[0] = key
@@ -464,9 +469,10 @@ def main():
     ex.relabel()
     rows = [record_to_row(r) for r in result.stations] if result is not None else []
     if not rows:
-        log.error('没有执行任何停靠站' + (f'：{result.error}' if result is not None else ''))
-        shutdown(ex)
-        sys.exit(3)
+        log.error('没有完成任何停靠站' + (f'：{result.error}' if result is not None else ''))
+        if not ex.trace:
+            shutdown(ex)
+            sys.exit(3)
     segments = segment_labels(ex.ekf_trace)
     for r in rows:
         r.update(ex.truth.get(r['station'], {}))
@@ -488,7 +494,7 @@ def main():
                    stations=len(plan.stations), stations_done=len(rows), all_ok=ok,
                    sim_time_s=sim_total, wall_time_s=time.time() - t_start,
                    slot_length_m=plan.length, executor='behavior_tree',
-                   recoveries=int(sum(r['recoveries'] for r in rows)),
+                   recoveries=max(ex.recoveries, int(sum(r['recoveries'] for r in rows))),
                    error=(result.error if result is not None else 'no result') or None)
     for k in ('lateral_mm', 'standoff_mm', 'yaw_deg', 'base_drift_mm', 'sensed_yaw_deg',
               'move_s'):
@@ -502,13 +508,14 @@ def main():
         last = ex.ekf_trace[-1]
         summary['final_lateral_scale'] = float(last[9])
         summary['final_sigma_scale'] = float(last[10])
-    fields = list(rows[0].keys())
-    for r in rows:
-        fields += [k for k in r if k not in fields]
-    with open(os.path.join(out_dir, 'stations.csv'), 'w', newline='') as f:
-        w = csv.DictWriter(f, fieldnames=fields)
-        w.writeheader()
-        w.writerows(rows)
+    if rows:
+        fields = list(rows[0].keys())
+        for r in rows:
+            fields += [k for k in r if k not in fields]
+        with open(os.path.join(out_dir, 'stations.csv'), 'w', newline='') as f:
+            w = csv.DictWriter(f, fieldnames=fields)
+            w.writeheader()
+            w.writerows(rows)
     with open(os.path.join(out_dir, 'tool_trace.csv'), 'w', newline='') as f:
         w = csv.writer(f)
         w.writerow(['t', 'station', 'u', 'v', 'depth', 'arm_x', 'phase', 'base_u', 'base_d',
@@ -539,7 +546,7 @@ def main():
                                         executed=executed[::5]))
     log.info('\n' + '\n'.join(f'  {k}: {v}' for k, v in summary.items()))
     shutdown(ex)
-    sys.exit(0 if ok else 1)
+    sys.exit(0 if ok else 1 if rows else 3)
 
 
 def shutdown(ex):
