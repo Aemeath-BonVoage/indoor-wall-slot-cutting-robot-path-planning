@@ -154,7 +154,7 @@ ros2 launch scr_bringup sim_nav.launch.py base_control:=plugin  # 早期配置�
 | `base_friction_mu` | 空 | 力控底盘改用一个共用的轮地摩擦限制：驱动力与力矩满足 \|F\| + \|M_z\| / l ≤ μ·M·g（l = 0.386 m，接地点到中心的距离），上一行的两个上限不再起作用。这是各向同性近似：麦克纳姆轮只沿辊子轴向传力，纯平移只能用到 0.707·μ·M·g，切割时所需的摩擦系数约被低估 12 %。与定点保持的 `hold.friction_mu` 取同一个值。轮驱底盘（`plant:=wheels`）下它是轮地接触的摩擦系数 |
 | `base_params` | 空 | 改写底盘硬件接口的其他参数，形式为 `"键=值;键=值"`，例如 `"velocity_source=link"`；参数表见 [`scr_base_control`](../src/scr_base_control/README.md)。只在 `gazebo.launch.py` 中提供，用于对照试验 |
 
-插件的话题：`cutting_force/engagement`（切深，`std_msgs/Float64`，执行器按轨迹时间表发布）、`cutting_force/expected_wrench`（执行器按名义模型预计的力旋量，用作前馈）、`cutting_force/test_wrench`（直接给定外力，用于阶跃试验）、`cutting_force/wrench`（实际施加的力旋量）。
+插件的话题：`cutting_force/engagement`（切深，`std_msgs/Float64`，执行器按轨迹时间表发布）、`cutting_force/feed_direction`（这一刀沿刀片方向的进给方向 ±1，`std_msgs/Int8`，同样由执行器发布；下刀时进给为零，切向力的方向由它决定。插件参数 `fixed_rotation=false` 时不使用它，受力随瞬时进给方向变号；`slot_contact=false` 时不判断刀片是否碰到材料，按计划切深一直施力。两者只用于复现早期的带力试验）、`cutting_force/expected_wrench`（执行器按名义模型预计的力旋量，用作前馈）、`cutting_force/test_wrench`（直接给定外力，用于阶跃试验）、`cutting_force/wrench`（实际施加的力旋量）。
 
 定点保持的控制律由节点 `/base_hold` 的参数 `hold.mode` 选择（参数文件中写在 `base_hold:` 或 `/**:` 一节下，写在 `task_skills:` 下不起作用）：`dob`（默认，扰动观测器）、`p`（比例保持）、`pi`、`pid`、`lqg`。控制律按 50 Hz 的里程计设计；里程计变慢或丢帧时按时间戳之差一次推进多个周期并重新计算增益，间隔固定时 200 ms 以内稳定（离线计算，刀具在墙外；`pid` 为 100 ms），间隔来回变化的情形没有证明，更长的中断中扰动估计保持不变（[执行层排查](experiments/execution_issues/README.md) 6.7 节）。另有 `hold.max_lin`、`hold.max_ang`、`hold.observer_bandwidth`、`hold.delay_steps`、`hold.feedforward_topic`、`hold.feedforward_gain`，以及 `hold.friction_mu`（默认 0 = 不用；大于 0 时三个轴的指令共用轮地摩擦限制，超出时按比例缩小）。
 

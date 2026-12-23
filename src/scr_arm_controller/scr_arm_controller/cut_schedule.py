@@ -2,12 +2,14 @@
 一个停靠站的切削状态时间表：由机械臂轨迹给出每个时刻的切深、进给与预计的切削力（不依赖 ROS）.
 
 整站连续轨迹（arm_trajectory.ArmTrajectory）在开始执行时各段的起止时刻就已确定，因此刀具
-何时切入、以多大的进给沿哪个方向切、何时退出都可以提前算出。由此得到两样东西：
+何时切入、以多大的进给沿哪个方向切、何时退出都可以提前算出。由此得到三样东西：
 
 - 切深 a(t)：发给切割力插件（话题 cutting_force/engagement）。仿真中是空切，刀尖停在墙前，
   切深不能由几何关系得到；这里按“切深处的点对应规定槽深”折算：下刀行程的最后一段槽深
   对应切深从 0 增加到规定值。空切时整个下刀行程（退刀位置到墙前间隙处，约 1 cm）短于
   槽深，这时把整个行程按比例映射到 0 – 槽深（travel_ratio < 1），下刀速度相应折算。
+- 这一刀的进给方向（话题 cutting_force/feed_direction）：刀片的转向在一刀之内不变，下刀时虽然
+  还没有进给，切向力的方向已经由这一刀的方向决定。
 - 预计的底盘力旋量 (F_x, F_y, M_z)(t)：由名义的进给 / 下刀速度、切深、刀片方向和刀具位置
   经切割力模型（cutting_force.py）算出，供定点保持作前馈（hold.feedforward_topic）。它不含
   材料不均匀性，材料参数取名义值，所以只是实际切削力中可预知的部分。
@@ -103,6 +105,38 @@ class CutSchedule:
             self.x_contact = contact_position(
                 self.x_deep, [tool_position(s.q0)[0] for s in traj.segments
                               if s.kind == 'plunge'], self.slot_depth)
+        self._directions = self._cut_directions(traj.segments)
+
+    @staticmethod
+    def _cut_directions(segments):
+        """每一段所属的一刀的进给方向：切割段取自身，退刀取上一刀，其余取下一刀；没有时为 0."""
+        own = []
+        for s in segments:
+            feed = 0.0
+            if s.kind == 'cut':
+                # 沿刀片方向 (0, sin θ, cos θ) 的位移
+                feed = (-(s.q1[1] - s.q0[1]) * math.sin(s.q1[3])
+                        + (s.q1[0] - s.q0[0]) * math.cos(s.q1[3]))
+            own.append(0 if feed == 0.0 else (1 if feed > 0.0 else -1))
+        out = []
+        for i, s in enumerate(segments):
+            before = [d for d in own[i::-1] if d]
+            after = [d for d in own[i:] if d]
+            order = (before, after) if s.kind == 'retract' else (after, before)
+            out.append(next((d[0] for d in order if d), 0))
+        return out
+
+    def _segment(self, t):
+        """时刻 t 所在的段的序号."""
+        i = 0
+        for k, seg in enumerate(self.traj.segments):
+            if seg.t0 <= t:
+                i = k
+        return i
+
+    def direction(self, t):
+        """时刻 t 所属的一刀的进给方向：沿刀片方向 (0, sin θ, cos θ) 的 ±1；没有切割段时为 0."""
+        return self._directions[self._segment(t)] if self._directions else 0
 
     @property
     def travel_ratio(self):
@@ -120,11 +154,8 @@ class CutSchedule:
         if self.x_deep is None or t < 0.0 or t > self.traj.duration:
             return CutState()
         # 空行程（站内换位、从别处回到退刀位置）不接触墙面，无论伸缩轴在什么位置
-        kind = 'rapid'
-        for seg in self.traj.segments:
-            if seg.t0 <= t:
-                kind = seg.kind
-        if kind == 'rapid':
+        segment = self._segment(t)
+        if self.traj.segments[segment].kind == 'rapid':
             return CutState()
         q, qd, _ = self.traj.sample(t)
         x, y, z = tool_position(q)
@@ -137,9 +168,9 @@ class CutSchedule:
         feed = vy * s + vz * c              # 沿刀片方向 (0, sin θ, cos θ) 的速度
         horizontal = abs(s) > abs(c)
         if abs(feed) < MIN_FEED:
-            # 未进给（下刀、停顿）：方向符号取默认值，即沿刀片方向 (0, sin θ, cos θ) 为正
-            # （与切割力插件的约定相同）
-            sign = (-1 if s >= 0.0 else 1) if horizontal else (1 if c >= 0.0 else -1)
+            # 未进给（下刀、停顿）：取这一刀的方向（与切割力插件的约定相同）
+            along = self._directions[segment] or 1
+            sign = along * ((-1 if s >= 0.0 else 1) if horizontal else (1 if c >= 0.0 else -1))
         elif horizontal:
             sign = 1 if -vy >= 0.0 else -1
         else:

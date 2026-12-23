@@ -109,6 +109,56 @@ inline ToolWrench toolWrench(const ToolForces & t, const Vec3 & f, const Vec3 & 
   return w;
 }
 
+// 计算受力时使用的进给方向（沿刀片方向的 ±1）与铣削方式
+struct FeedState
+{
+  double sign{1.0};
+  bool up_cut{true};
+};
+
+// 刀片的转向在一刀之内不变。up_cut 指按计划方向 planned（±1）进给时的铣削方式；底盘摆动使实际
+// 进给反向时，逆铣变为顺铣，因此切向力与它的力偶在空间中的方向不变，只有径向力沿进给方向的
+// 分量换到另一侧。未进给（下刀、停顿）时取计划方向。
+// planned = 0 表示方向未知：受力整体随实际进给方向变号，未进给时沿用上一次的方向 last。
+inline FeedState feedState(bool up_cut, double feed, bool feeding, double planned, double last)
+{
+  const double moving = feed >= 0.0 ? 1.0 : -1.0;
+  if (planned == 0.0) {
+    return {feeding ? moving : last, up_cut};
+  }
+  const double sign = feeding ? moving : (planned > 0.0 ? 1.0 : -1.0);
+  return {sign, (sign * planned > 0.0) ? up_cut : !up_cut};
+}
+
+// 刀片是否碰到材料。切深不再增加之后，刀片中心沿槽到过的范围 [low, high] 内材料已经切掉；底盘被
+// 推动、使刀片退回这一范围时两侧都不受力，越过任一端才重新切削。下刀时槽底一直有材料，不作判断。
+// 每个仿真步调用一次 update：
+//   depth     指令切深（米），0 表示刀片不在槽内，记录清零；
+//   plunging  是否正在下刀；
+//   s         刀片中心沿刀片方向的位置（米，相对本刀开始接触时）。
+class SlotContact
+{
+public:
+  bool update(double depth, bool plunging, double s)
+  {
+    if (depth <= 0.0) {
+      deepest_ = 0.0;
+      return false;
+    }
+    if (depth > deepest_) {
+      deepest_ = depth;
+      low_ = high_ = s;
+    }
+    const bool inside = s > low_ && s < high_;
+    low_ = std::min(low_, s);
+    high_ = std::max(high_, s);
+    return plunging || !inside;
+  }
+
+private:
+  double deepest_{0.0}, low_{0.0}, high_{0.0};
+};
+
 // 材料不均匀性：沿切削路程的二阶高斯–马尔可夫过程（两个相同的一阶环节串联，相关长度
 // length），乘在比切削能上（均值 1、变异系数 cov）。一阶过程的样本路径处处不可导；刀片同时
 // 切削整个接触弧，力的变化应当连续，因此再经一次同样长度的平滑并按平稳方差归一化。

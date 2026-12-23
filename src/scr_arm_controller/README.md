@@ -52,7 +52,7 @@
 | `arm_motion.*` | `config/arm_motion.yaml` | 切割时的机械臂运动：`mode`（`continuous` 默认 / `point_to_point`）、进给与空行程限值、下刀后等待；每次执行 `CutStation` 时读取（[使用指南 7.4](../../docs/USER_GUIDE.md#74-机械臂运动方式)） |
 | `hold.*` | `mode: dob` | 定点保持（节点 `base_hold` 的参数，用 `/**` 或 `base_hold:` 段给出）：控制律 `mode`、指令限幅 `max_lin` / `max_ang`、观测器带宽 `observer_bandwidth`、前馈 `feedforward_topic` / `feedforward_gain` |
 
-连续轨迹执行期间，技能服务器按轨迹时间表发布 `cutting_force/engagement`（`std_msgs/Float64`，当前切深，供 Gazebo 切割力插件使用）与 `cutting_force/expected_wrench`（`geometry_msgs/WrenchStamped`，名义切削力折算到底盘的力旋量，可作定点保持的前馈）。带切割力的一组参数（进给由切割力模型限制、扰动观测器 + 前馈、进给缓慢建立、切完后先停再退刀）在 [`config/arm_motion_cutting.yaml`](config/arm_motion_cutting.yaml)，默认不启用。
+连续轨迹执行期间，技能服务器按轨迹时间表发布 `cutting_force/engagement`（`std_msgs/Float64`，当前切深）、`cutting_force/feed_direction`（`std_msgs/Int8`，这一刀沿刀片方向的进给方向 ±1），供 Gazebo 切割力插件使用；同时发布 `cutting_force/expected_wrench`（`geometry_msgs/WrenchStamped`，名义切削力折算到底盘的力旋量，可作定点保持的前馈）。带切割力的一组参数（进给由切割力模型限制、扰动观测器 + 前馈、进给缓慢建立、切完后先停再退刀）在 [`config/arm_motion_cutting.yaml`](config/arm_motion_cutting.yaml)，默认不启用。
 
 由 `scr_task/launch/task.launch.py` 启动（`sim_nav.launch.py` 默认包含）：
 

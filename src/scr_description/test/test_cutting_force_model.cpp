@@ -8,8 +8,10 @@
 
 using scr_description::BladeParams;
 using scr_description::Inhomogeneity;
+using scr_description::SlotContact;
 using scr_description::ToolForces;
 using scr_description::Vec3;
+using scr_description::feedState;
 using scr_description::toolForces;
 using scr_description::toolWrench;
 
@@ -82,6 +84,69 @@ TEST(CuttingForceModel, WrenchDirections)
   EXPECT_LT(v.force[2], 0.0);
   EXPECT_NEAR(v.force[1], 0.0, 1e-12);
   EXPECT_NEAR(v.torque[1], t.couple, 1e-12);
+}
+
+TEST(CuttingForceModel, BladeKeepsItsRotationWhenTheFeedReverses)
+{
+  BladeParams b;
+  const Vec3 n{-1.0, 0.0, 0.0};
+  const double depth = 0.030, plunge = 0.0025;
+  // 实际进给 feed（带符号）时 base_link 系中的受力；planned = 0 为方向未知
+  const auto wrench = [&](double feed, double planned) {
+      const bool feeding = std::abs(feed) >= 0.0005;
+      const auto state = feedState(b.up_cut, feed, feeding, planned, 1.0);
+      BladeParams blade = b;
+      blade.up_cut = state.up_cut;
+      return toolWrench(
+        toolForces(blade, depth, feeding ? std::abs(feed) : 0.0, plunge),
+        Vec3{0.0, state.sign, 0.0}, n);
+    };
+  for (const double planned : {1.0, -1.0}) {
+    // 按计划方向进给、停顿与反向进给：力偶方向相同，都由刀片的转向决定
+    const auto with = wrench(planned * 0.002, planned);
+    const auto rest = wrench(0.0, planned);
+    const auto against = wrench(-planned * 0.002, planned);
+    EXPECT_GT(rest.torque[2] * -planned, 0.0);
+    EXPECT_GT(with.torque[2] * rest.torque[2], 0.0);
+    EXPECT_GT(against.torque[2] * rest.torque[2], 0.0);
+    // 下刀中的微小摆动不改变切向力的方向：受力连续
+    const auto small = wrench(-planned * 0.0006, planned);
+    EXPECT_GT(small.force[1] * rest.force[1], 0.0);
+  }
+  // 方向未知时整体随瞬时进给变号：同样的微小摆动使切向力反向
+  const auto ahead = wrench(0.0006, 0.0), back = wrench(-0.0006, 0.0);
+  EXPECT_NEAR(ahead.force[1], -back.force[1], 1e-12);
+  EXPECT_NEAR(ahead.torque[2], -back.torque[2], 1e-12);
+  EXPECT_NEAR(ahead.force[0], back.force[0], 1e-12);
+  // 反向进给就是另一种铣削方式
+  const auto state = feedState(true, -0.002, true, 1.0, 1.0);
+  EXPECT_EQ(state.sign, -1.0);
+  EXPECT_FALSE(state.up_cut);
+}
+
+TEST(CuttingForceModel, NoMaterialInsideTheCutSlot)
+{
+  SlotContact slot;
+  // 下刀：槽底一直有材料，与底盘的小幅摆动无关
+  EXPECT_TRUE(slot.update(0.010, true, 0.000));
+  EXPECT_TRUE(slot.update(0.020, true, 0.001));
+  EXPECT_TRUE(slot.update(0.035, true, 0.000));
+  // 进给：刀片在最前端时切削
+  EXPECT_TRUE(slot.update(0.035, false, 0.001));
+  EXPECT_TRUE(slot.update(0.035, false, 0.010));
+  // 被推回已经切出的一段：没有材料；回到前端之后继续切削
+  EXPECT_FALSE(slot.update(0.035, false, 0.009));
+  EXPECT_FALSE(slot.update(0.035, false, 0.002));
+  EXPECT_FALSE(slot.update(0.035, false, 0.0099));
+  EXPECT_TRUE(slot.update(0.035, false, 0.010));
+  EXPECT_TRUE(slot.update(0.035, false, 0.011));
+  // 退到下刀处以后：切进另一侧的材料
+  EXPECT_TRUE(slot.update(0.035, false, -0.001));
+  EXPECT_FALSE(slot.update(0.035, false, 0.0));
+  // 退刀后重新开始记录
+  EXPECT_FALSE(slot.update(0.0, false, 0.005));
+  EXPECT_TRUE(slot.update(0.005, true, 0.005));
+  EXPECT_TRUE(slot.update(0.005, false, 0.004));
 }
 
 TEST(CuttingForceModel, InhomogeneityIsStationary)

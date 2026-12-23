@@ -32,7 +32,7 @@ from nav_msgs.msg import Odometry
 from rclpy.duration import Duration
 from rclpy.node import Node
 from rclpy.parameter import Parameter
-from std_msgs.msg import Float64
+from std_msgs.msg import Float64, Int8
 
 try:
     from ament_index_python.packages import get_package_share_directory
@@ -114,9 +114,11 @@ class CutStateReporter:
     切割期间按轨迹时间表发布切削状态（50 Hz，由定点保持节点的里程计节拍驱动）.
 
     话题 cutting_force/engagement（std_msgs/Float64，切深，米）：切割力插件据此施加切削力；
+    话题 cutting_force/feed_direction（std_msgs/Int8）：这一刀的进给方向（沿刀片方向的 ±1），
+    下刀期间切向力的方向由它决定；
     话题 cutting_force/expected_wrench（geometry_msgs/WrenchStamped，base_link 系）：按名义
     切割力模型预计的底盘力旋量，定点保持可订阅它作前馈（hold.feedforward_topic）。
-    没有切割力插件时这两个话题没有订阅者，不影响执行。
+    没有切割力插件时这些话题没有订阅者，不影响执行。
     """
 
     LEAD = 0.02     # 预计力旋量取一个控制周期之后的值：前馈经定点保持下发要晚一拍
@@ -124,6 +126,7 @@ class CutStateReporter:
     def __init__(self, hold):
         node = hold.node
         self._depth_pub = node.create_publisher(Float64, 'cutting_force/engagement', 10)
+        self._direction_pub = node.create_publisher(Int8, 'cutting_force/feed_direction', 10)
         self._wrench_pub = node.create_publisher(
             WrenchStamped, 'cutting_force/expected_wrench', 10)
         self._schedule = None
@@ -137,7 +140,7 @@ class CutStateReporter:
     def stop(self):
         if self._schedule is not None:
             self._schedule = None
-            self._publish(0.0, cutting_force.Wrench(), None)
+            self._publish(0.0, 0, cutting_force.Wrench(), None)
 
     def _tick(self, stamp):
         sch = self._schedule
@@ -147,9 +150,10 @@ class CutStateReporter:
         if t > sch.duration:
             self.stop()
             return
-        self._publish(sch.state(t).depth, sch.wrench(t + self.LEAD), stamp)
+        self._publish(sch.state(t).depth, sch.direction(t), sch.wrench(t + self.LEAD), stamp)
 
-    def _publish(self, depth, wrench, stamp):
+    def _publish(self, depth, direction, wrench, stamp):
+        self._direction_pub.publish(Int8(data=int(direction)))
         self._depth_pub.publish(Float64(data=float(depth)))
         msg = WrenchStamped()
         if stamp is not None:

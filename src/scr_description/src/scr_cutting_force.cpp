@@ -15,6 +15,11 @@
 //                   相对墙体的运动。若用刀具相对底盘的速度，底盘被切削力推得偏航时刀具
 //                   因惯性滞后，相对底盘的“进给”反而变大、切削力随之变大，形成正反馈，
 //                   Gazebo 中实测切削力在几秒内发散到限幅值；
+//   计划的进给方向  话题 cutting_force/feed_direction（std_msgs/Int8，沿刀片方向的 ±1，
+//                   0 = 未知）：刀片的转向在一刀之内不变，切向力与力偶的方向由转向决定，
+//                   不随底盘摆动引起的瞬时进给反向而变号（见 feedState）。没有收到该话题或
+//                   <fixed_rotation>false</fixed_rotation> 时受力整体随瞬时进给方向变号：下刀
+//                   时名义进给为零，底盘的小幅摆动会因此被切削力持续激励（10–15 Hz 的抖动）；
 //   切深            <engagement>topic</engagement>：话题 cutting_force/engagement
 //                   （std_msgs/Float64，米，0 = 未切入；超过 engagement_timeout 没有新消息
 //                   则视为 0，timeout = 0 表示一直保持）；
@@ -22,6 +27,10 @@
 //                   世界系）的间隙 g 推算，a = depth·clamp((dry_run_gap + plunge_ramp − g)
 //                   / plunge_ramp, 0, 1)，用于空切：刀尖到达墙前 dry_run_gap 处即视为切到
 //                   规定深度；
+//   接触            <slot_contact>true</slot_contact>（默认，只用于 topic 方式）：仿真中刀具不
+//                   伸进墙体，话题给出的是计划切深；实际切深按底盘自这一刀开始接触以来的位移
+//                   （刀尖处朝墙的分量）修正，刀片退回已经切出的槽内时不受力（SlotContact）。
+//                   关闭时按计划切深一直施力：底盘一旦被推动，力不会随刀片脱离材料而消失；
 //   下刀速度        切深由话题给出时取切深的变化率（差分 + 低通，只取增加的方向）：空切时
 //                   刀具的实际行程短于槽深，下刀速度不能由刀具速度得到；切深由间隙推算时
 //                   取刀具相对底盘朝墙面方向（+x）的速度。
@@ -49,6 +58,7 @@
 #include <ignition/math/Vector3.hh>
 #include <rclcpp/rclcpp.hpp>
 #include <std_msgs/msg/float64.hpp>
+#include <std_msgs/msg/int8.hpp>
 
 #include "scr_description/cutting_force_model.hpp"
 
@@ -105,6 +115,8 @@ public:
       sdf->Get<double>("resultant_fraction", blade_.resultant_fraction).first;
     blade_.size_exponent = sdf->Get<double>("size_exponent", blade_.size_exponent).first;
     blade_.up_cut = sdf->Get<bool>("up_cut", true).first;
+    fixed_rotation_ = sdf->Get<bool>("fixed_rotation", true).first;
+    slot_contact_ = sdf->Get<bool>("slot_contact", true).first;
     noise_ = std::make_unique<Inhomogeneity>(
       sdf->Get<double>("inhomogeneity_cov", 0.25).first,
       sdf->Get<double>("inhomogeneity_length", 0.015).first,
@@ -116,6 +128,12 @@ public:
         std::lock_guard<std::mutex> lock(mutex_);
         commanded_depth_ = std::max(0.0, msg->data);
         engagement_time_ = model_->GetWorld()->SimTime().Double();
+      });
+    direction_sub_ = ros_node_->create_subscription<std_msgs::msg::Int8>(
+      "cutting_force/feed_direction", rclcpp::QoS(10),
+      [this](std_msgs::msg::Int8::SharedPtr msg) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        planned_direction_ = msg->data;
       });
     test_sub_ = ros_node_->create_subscription<geometry_msgs::msg::Wrench>(
       "cutting_force/test_wrench", rclcpp::QoS(10),
@@ -146,7 +164,7 @@ private:
     const Vector3d p = base_pose.Rot().RotateVectorReverse(tool_pose.Pos() - base_pose.Pos());
     const Vector3d tip = p + Vector3d(tip_offset_, 0.0, 0.0);
 
-    double commanded, depth;
+    double commanded, depth, planned;
     geometry_msgs::msg::Wrench test;
     {
       std::lock_guard<std::mutex> lock(mutex_);
@@ -155,6 +173,7 @@ private:
         commanded = 0.0;
       }
       test = test_wrench_;
+      planned = fixed_rotation_ ? planned_direction_ : 0.0;
     }
     if (gap_mode_) {
       const Vector3d tip_world = base_pose.Pos() + base_pose.Rot().RotateVector(tip);
@@ -188,18 +207,39 @@ private:
     prev_time_ = now;
     prev_p_ = centre_world;
 
+    double cut_depth = depth;       // 实际切深
+    bool touching = depth > 0.0;
+    if (slot_contact_ && !gap_mode_) {
+      const bool in_slot = depth > 0.0;
+      if (in_slot && !in_slot_) {
+        contact_pose_ = base_pose;
+        contact_centre_ = centre_world;
+      }
+      in_slot_ = in_slot;
+      const auto & rot0 = contact_pose_.Rot();
+      const Vector3d along = rot0.RotateVector(Vector3d(0.0, blade_dir[1], blade_dir[2]));
+      touching = slot_.update(
+        depth, depth_rate_ > kPlunging, (centre_world - contact_centre_).Dot(along));
+      if (in_slot) {
+        const Vector3d moved = base_pose.Pos() - contact_pose_.Pos() +
+          base_pose.Rot().RotateVector(tip) - rot0.RotateVector(tip);
+        cut_depth += moved.Dot(rot0.RotateVector(Vector3d::UnitX));
+        touching = touching && cut_depth > 0.0;
+      }
+    }
+
     Vector3d force(0, 0, 0), torque(0, 0, 0);      // base_link 系；force 作用在刀片中心
     const Vector3d centre = tip - Vector3d(blade_.radius(), 0.0, 0.0);
     if (depth > 0.0) {
       const bool feeding = feed >= min_feed_;
       const double gain = feeding ? noise_->advance(feed * dt) : last_gain_;
       last_gain_ = gain;
-      const ToolForces t = toolForces(
-        blade_, depth, feeding ? feed : 0.0, plunge, scale_ * gain);
-      // 未进给（下刀、停顿）时沿用上一次的进给方向符号
-      if (feeding) {
-        feed_sign_ = feed_signed >= 0.0 ? 1.0 : -1.0;
-      }
+      const FeedState state = feedState(blade_.up_cut, feed_signed, feeding, planned, feed_sign_);
+      feed_sign_ = state.sign;
+      BladeParams blade = blade_;
+      blade.up_cut = state.up_cut;
+      const ToolForces t = touching ?
+        toolForces(blade, cut_depth, feeding ? feed : 0.0, plunge, scale_ * gain) : ToolForces{};
       const Vec3 f{0.0, feed_sign_ * blade_dir[1], feed_sign_ * blade_dir[2]};
       const ToolWrench w = toolWrench(t, f, Vec3{-1.0, 0.0, 0.0});
       force.Set(w.force[0], w.force[1], w.force[2]);
@@ -249,13 +289,14 @@ private:
   gazebo::physics::JointPtr blade_joint_;
   gazebo_ros::Node::SharedPtr ros_node_;
   rclcpp::Subscription<std_msgs::msg::Float64>::SharedPtr engagement_sub_;
+  rclcpp::Subscription<std_msgs::msg::Int8>::SharedPtr direction_sub_;
   rclcpp::Subscription<geometry_msgs::msg::Wrench>::SharedPtr test_sub_;
   rclcpp::Publisher<geometry_msgs::msg::WrenchStamped>::SharedPtr wrench_pub_;
   gazebo::event::ConnectionPtr update_conn_;
 
   BladeParams blade_;
   std::unique_ptr<Inhomogeneity> noise_;
-  bool apply_to_base_{false}, gap_mode_{false};
+  bool apply_to_base_{false}, gap_mode_{false}, fixed_rotation_{true}, slot_contact_{true};
   double tip_offset_{0.1594}, depth_{0.035}, dry_run_gap_{0.010}, plunge_ramp_{0.008};
   Vector3d wall_point_, wall_normal_{1, 0, 0};
   double engagement_timeout_{0.0}, velocity_tau_{0.25}, min_feed_{0.0005};
@@ -264,7 +305,7 @@ private:
   std::string base_frame_{"base_link"};
 
   std::mutex mutex_;
-  double commanded_depth_{0.0}, engagement_time_{-1e9};
+  double commanded_depth_{0.0}, engagement_time_{-1e9}, planned_direction_{0.0};
   geometry_msgs::msg::Wrench test_wrench_;
 
   bool have_prev_{false};
@@ -272,6 +313,12 @@ private:
   Vector3d prev_p_, vel_world_;
   double prev_depth_{0.0}, depth_rate_{0.0};
   double last_gain_{1.0}, feed_sign_{1.0};
+
+  static constexpr double kPlunging{1e-4};      // 低通后的下刀速度超过它（m/s）时视为正在下刀
+  SlotContact slot_;
+  bool in_slot_{false};
+  ignition::math::Pose3d contact_pose_;         // 这一刀开始接触时的底盘位姿
+  Vector3d contact_centre_;                     // 与刀片中心
 };
 
 GZ_REGISTER_MODEL_PLUGIN(ScrCuttingForce)

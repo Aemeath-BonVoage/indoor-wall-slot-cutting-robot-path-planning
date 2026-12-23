@@ -88,6 +88,38 @@ def test_expected_wrench_matches_the_force_model_for_a_horizontal_cut(dy, sign):
     assert sch.wrench(t).fy * sign > 0.0
 
 
+@pytest.mark.parametrize('dy, sign', [(-0.05, 1), (0.05, -1)])
+def test_plunge_force_follows_the_direction_of_the_coming_cut(dy, sign):
+    pts, is_cut = station(X_DRY, dy=dy)
+    sch = schedule(pts, is_cut, at.MotionLimits(feed=0.005, plunge=0.002, dwell=0.5))
+    seg = {s.kind: s for s in sch.traj.segments}
+    # 沿刀片方向 (0, sin 90°, 0) = +y 为正：向右切（−y）为 −1
+    for t in (seg['plunge'].t0 + 1.0, seg['plunge'].t1 - 0.1, seg['cut'].t0 + 1.0,
+              seg['retract'].t0 + 0.05):
+        assert sch.direction(t) == -sign
+    st = sch.state(seg['plunge'].t0 + 0.5 * seg['plunge'].motion_time)
+    assert st.feed == pytest.approx(0.0, abs=1e-9) and st.plunge > 0.0
+    assert st.feed_sign == sign
+    # 逆铣：下刀时切向力已经与即将开始的进给反向，与进给时的横向力同号
+    w = sch.wrench(seg['plunge'].t0 + 0.5 * seg['plunge'].motion_time)
+    assert w.fy * sign > 0.0
+    assert sch.wrench(seg['cut'].t0 + 0.5 * seg['cut'].motion_time).fy * sign > 0.0
+
+
+def test_direction_of_each_cut_in_a_station_with_several_cuts():
+    first, c1 = station(X_DRY, dy=-0.05)                  # 向右
+    second, c2 = station(X_DRY, dy=0.05)                  # 向左
+    upward, c3 = station(X_DRY, rot=0.0, dy=0.0, dz=0.1)  # 向上
+    sch = schedule(first + second + upward, c1 + c2 + c3,
+                   at.MotionLimits(feed=0.005, plunge=0.002))
+    got = {}
+    for s in sch.traj.segments:
+        got.setdefault(s.kind, []).append(sch.direction(s.t0 + 0.5 * s.motion_time))
+    assert got['cut'] == got['plunge'] == got['retract'] == [-1, 1, 1]
+    free = schedule(first, [False] * 4, at.MotionLimits())
+    assert free.direction(1.0) == 0
+
+
 def test_vertical_cut_gives_no_lateral_force():
     pts, is_cut = station(X_DRY, rot=0.0, dy=0.0, dz=0.1)
     sch = schedule(pts, is_cut, at.MotionLimits(feed=0.005, plunge=0.002))
