@@ -112,6 +112,29 @@ def test_docking_sector_bound_covers_the_gain(dt, exact, bound):
     assert bound > 2.0 and radius(A, B, C, 2.0) < 1.0
 
 
+def test_docking_loop_tolerates_a_varying_period():
+    """
+    周期在运行中变化（第 2.4 节“周期变化”）.
+
+    线性区：12–260 ms 之间的每个周期都使同一个二次型减小，所以任意变化的周期序列都收敛。饱和时没有
+    证明，这里只检验随机的周期序列：由远处出发，运行时的控制律都收敛到零。
+    """
+    P = np.array([[1.0, 0.0606, 0.2082], [0.0606, 0.0072, 0.0132], [0.2082, 0.0132, 0.0885]])
+    R = np.linalg.cholesky(P).T
+    for dt in np.arange(0.012, 0.2605, 0.002):
+        A, B, C = docking_loop(dt)
+        assert np.linalg.norm(R @ (A - 2.0 * np.outer(B, C)) @ np.linalg.inv(R), 2) < 1.0, dt
+    rng = np.random.default_rng(3)
+    loops = [docking_loop(dt) for dt in (0.02, 0.05, 0.07, 0.12, 0.23)]
+    for _ in range(50):
+        x = np.array([rng.uniform(-1.0, 1.0), 0.0, 0.0])
+        for i in rng.integers(len(loops), size=400):
+            A, B, _ = loops[i]
+            v = math.copysign(min(abs(sqrt_controller(x[0], 2.0, 0.15)), 0.15), x[0])
+            x = A @ x - B * v
+        assert abs(x[0]) < 1e-6
+
+
 @pytest.mark.parametrize('kp, ratio, expected', [
     (KP_YAW, 0.5, -0.712), (KP_YAW, 1.0, -0.360), (KP_YAW, 2.0, -0.336), (KP_YAW, 4.0, -0.527),
     (KP_LAT, 0.5, -0.634), (KP_LAT, 1.0, -0.300), (KP_LAT, 2.0, -0.314), (KP_LAT, 4.0, -0.500)])

@@ -23,7 +23,11 @@ Riccati 方程得到 P，check() 验证上面的矩阵不等式，作为独立�
 
     Re[(1 + q(z − 1))·L(z)] + 1/K − (max(q, 0)·K/2)·|(z − 1)·L(z)|² > 0            (2)
 
-输出：absolute_stability.csv、fig_absolute_stability.png / .pdf。
+以上各式假设周期固定。周期在运行中变化时，精对位回路的线性区另用共同的二次型检查：
+varying_period() 对每个周期 T 计算同一个 V = xᵀP·x 在一拍内的最大比值，小于 1 即任意变化的周期序列
+都收敛；饱和区没有包含在内。
+
+输出：absolute_stability.csv、varying_period.csv、fig_absolute_stability.png / .pdf。
 """
 import csv
 import math
@@ -276,6 +280,37 @@ def docking_rows():
     return rows
 
 
+# 线性区、周期变化时的共同 Lyapunov 矩阵，状态 (e, 速度, 上一拍的指令)，k = DOCK_K。由数值寻优
+# 得到并取四位小数，是否成立由 varying_period() 直接检验
+P_VARYING = np.array([[1.0, 0.0606, 0.2082], [0.0606, 0.0072, 0.0132], [0.2082, 0.0132, 0.0885]])
+
+
+def docking_step(T, k=DOCK_K, tau=DOCK_TAU):
+    """线性区一拍的闭环映射：周期 T 内执行上一拍算出的指令（零阶保持的精确离散化）."""
+    a = math.exp(-T / tau)
+    g = tau * (1.0 - a)
+    return np.array([[1.0, g, T - g], [0.0, a, 1.0 - a], [-k, 0.0, 0.0]])
+
+
+def varying_period(periods, P=P_VARYING):
+    """各周期下 √(V⁺/V) 的最大值；对全部周期都小于 1 时，任意变化的周期序列都使 V 衰减."""
+    C = np.linalg.cholesky(P)
+    Ci = np.linalg.inv(C)
+    return np.array([np.linalg.norm(C.T @ docking_step(T) @ Ci.T, 2) for T in periods])
+
+
+def varying_period_rows():
+    fine = np.arange(0.005, 0.35, 0.0005)
+    ok = fine[varying_period(fine) < 1.0]
+    print(f'周期变化时共同 Lyapunov 函数成立的范围：{1e3 * ok.min():.1f}–{1e3 * ok.max():.1f} ms，'
+          f'连续：{len(ok) == round((ok.max() - ok.min()) / 0.0005) + 1}')
+    grid = np.array([15, 20, 30, 50, 70, 100, 120, 150, 200, 230, 250, 260]) / 1e3
+    return [dict(T_ms=round(1e3 * T), max_ratio_of_sqrt_V=round(float(r), 4),
+                 largest_pole=round(float(max(abs(np.linalg.eigvals(docking_step(T))))), 4),
+                 circle_limit_per_s=round(1.0 / (1.5 * T + DOCK_TAU), 2))
+            for T, r in zip(grid, varying_period(grid))]
+
+
 def hold_cases():
     """(轴, 说明列, hold_loop 的参数)."""
     out = []
@@ -365,6 +400,11 @@ def main():
         w.writerows(rows)
     for x in rows:
         print('  '.join(f'{k}={v}' for k, v in x.items()))
+    varying = varying_period_rows()
+    with open(os.path.join(HERE, 'varying_period.csv'), 'w', newline='') as f:
+        w = csv.DictWriter(f, fieldnames=list(varying[0]))
+        w.writeheader()
+        w.writerows(varying)
     figure(os.path.join(HERE, 'fig_absolute_stability.png'))
 
 
