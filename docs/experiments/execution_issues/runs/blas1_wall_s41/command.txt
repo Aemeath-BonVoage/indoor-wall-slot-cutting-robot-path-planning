@@ -1,0 +1,2 @@
+ros2 launch scr_bringup sim_nav.launch.py gui:=false rviz:=false odom_seed:=41
+ros2 run scr_planner execute_slot_plan.py docs/experiments/plan_validation/plans/plan_joint.yaml docs/experiments/execution_issues/runs/blas1_wall_s41 --dry-run-gap=0.01
