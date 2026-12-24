@@ -20,6 +20,7 @@
 | `wheel_radius` | 0.05 | 米 |
 | `wheel_separation_x` / `_y` | 0.59316 / 0.4938 | 前后 / 左右轮距（米） |
 | `cmd_vel_timeout` | 0.5 | 秒 |
+| `publish_rate` | 50 | 里程计的发布频率（Hz） |
 | `odom_topic` / `enable_odom_tf` | `/odom` / true | 与 robot_localization 融合时为 `/wheel/odom` / false（`config/base_controller_ekf.yaml`） |
 | `pose_covariance_diagonal` / `twist_covariance_diagonal` | 见源码 | 融合时的权重 |
 | `average_twist` | true | 里程计的 twist 取两次发布之间的平均速度，与位姿积分一致；false 时为发布那一拍的瞬时速度，EKF 积分后在 mm/s 级运动下有偏差（[执行层排查](../../docs/experiments/execution_issues/README.md) 第 5 节）。可在运行中切换 |
@@ -51,7 +52,7 @@
 | `force`（默认） | 命令轮速经正运动学得到机体速度指令，在底盘上施加力 / 力矩做速度闭环（与 `scr_description` 的 `scr_planar_move` 插件相同）；轮子摩擦为 0，只按命令转动作为外观 | 真实机体速度经逆运动学得到，再叠加编码器误差模型 |
 | `wheels`（实验） | 轮子关节由 ODE 关节电机驱动（目标转速 + 最大力矩 `wheel_max_torque`）；底盘只受轮–地接触力：每个轮在辊子轴线方向上的滑移速度 `e` 产生 `F = −sat(c·e, μN)` 的摩擦力（`contact_damping`、`friction_mu`），作用在接地点，反作用力矩加在轮子上；垂直于辊子轴线的方向无力 | 轮子关节的实际转速 |
 
-接触力在插件中计算，而不是用 ODE 的各向异性摩擦（`fdir1`）：Gazebo Classic 中 `fdir1` 只能在碰撞体自身坐标系中表达，轮子转动时摩擦方向跟着转，无法表达麦克纳姆辊子在底盘中的固定方向。`wheels` 的跟踪与里程计都不如 `force`（见 `docs/experiments/system_modernization`），默认仍用 `force`。
+接触力在插件中计算，而不是用 ODE 的各向异性摩擦（`fdir1`）：Gazebo Classic 中 `fdir1` 只能在碰撞体自身坐标系中表达，轮子转动时摩擦方向跟着转，无法表达麦克纳姆辊子在底盘中的固定方向。接触速度取自位姿差分（见下），零指令下不漂移，横移 50 mm/s 的跟踪为 100 %，受力时的滑移速度与接触模型的计算一致（`docs/experiments/cutting_force` 10.6 节）；`docs/experiments/system_modernization` 中较差的跟踪与里程计结果是用连杆速度时测得的。这个接触模型没有静摩擦，受力就一直蠕滑，也没有用它做过导航，默认仍用 `force`。
 
 **驱动上限**（`force`）：驱动力与力矩默认各自限幅，`max_accel`（5 m/s²）与 `max_ang_accel`（10 rad/s²）乘以质量、转动惯量，对应启动参数 `base_max_accel`、`base_max_ang_accel`。给出 `drive_mu`（启动参数 `base_friction_mu`）时改为共用一个轮地摩擦限制 `|F| + |M_z| / l ≤ μ·M·g`（`l` 为接地点到底盘中心的距离），上面两项不起作用。这是各向同性近似：麦克纳姆轮只沿辊子轴向传力，纯平移只能用到 0.707·μ·M·g，切割时所需的摩擦系数约被低估 12 %；做带切割力的运行时应与定点保持的 `hold.friction_mu` 取同一个值。
 
@@ -91,4 +92,4 @@ ros2 run scr_base_control base_characterization.py --out <目录> --label force
 colcon test --packages-select scr_base_control
 ```
 
-`test_mecanum_kinematics`：逆 / 正运动学互逆、与外观轮速脚本的符号一致、里程计积分（圆周闭合、横移方向）、误差模型（零误差精确、比例误差与打滑的系统偏差、打滑过程的稳态标准差）。
+`test_mecanum_kinematics`：逆 / 正运动学互逆、与外观轮速脚本的符号一致、里程计积分（圆周闭合、横移方向）、误差模型（零误差精确、比例误差与打滑的系统偏差、打滑过程的稳态标准差）、两次发布之间的平均 twist、驱动力与力矩共用的摩擦上限。

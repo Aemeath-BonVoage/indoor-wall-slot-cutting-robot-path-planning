@@ -1,6 +1,6 @@
 # 仿真器迁移评估：从 Gazebo Classic 11 到新版 Gazebo
 
-**结论**：本仓库对 Gazebo Classic 的依赖集中在 `scr_description` 与 `scr_base_control` 两个包：机器人描述中 8 个 Gazebo 插件（其中 2 个是自写的模型插件），1 个自写的 ros2_control 仿真硬件接口，1 个世界文件与 6 个定位标记模型，2 个启动文件，以及约 12 个直接调用 Gazebo 话题或服务的 Python 脚本。传感器、关节状态与启动方式都有官方的直接替代；三个自写组件（力控平面运动插件 `scr_planar_move`、切割力插件 `scr_cutting_force`、麦克纳姆仿真硬件接口 `ScrMecanumBaseSystem`）必须按新版的“系统”接口重写，机械臂关节的 `position_pid` / `velocity_pid` 指令接口在 `gz_ros2_control` 中没有对应项。估计工作量约 27–42 人日，另需约 2–3 天的机器时间重做验证与时间模型标定。**建议现在不迁移**：已提交的全部 Gazebo 结果都在 Classic 上取得，路线图上仍在进行的 Gazebo 验证需要与它们可比；迁移应在这批实验完成后、与 ROS 2 Jazzy + Gazebo Harmonic 的升级一起进行，并先用一个小规模试点在本机测量资源占用。本报告是文献与代码的桌面研究，没有安装新版 Gazebo，也没有运行任何新仿真。
+**结论**：本仓库对 Gazebo Classic 的依赖集中在 `scr_description` 与 `scr_base_control` 两个包：机器人描述中 8 个 Gazebo 插件（其中 2 个是自写的模型插件），1 个自写的 ros2_control 仿真硬件接口，1 个世界文件与 9 个定位标记模型，2 个启动文件，以及约 12 个直接调用 Gazebo 话题或服务的 Python 脚本。传感器、关节状态与启动方式都有官方的直接替代；三个自写组件（力控平面运动插件 `scr_planar_move`、切割力插件 `scr_cutting_force`、麦克纳姆仿真硬件接口 `ScrMecanumBaseSystem`）必须按新版的“系统”接口重写，机械臂关节的 `position_pid` / `velocity_pid` 指令接口在 `gz_ros2_control` 中没有对应项。估计工作量约 27–42 人日，另需约 2–3 天的机器时间重做验证与时间模型标定。**建议现在不迁移**：已提交的全部 Gazebo 结果都在 Classic 上取得，路线图上仍在进行的 Gazebo 验证需要与它们可比；迁移应在这批实验完成后、与 ROS 2 Jazzy + Gazebo Harmonic 的升级一起进行，并先用一个小规模试点在本机测量资源占用。本报告是文献与代码的桌面研究，没有安装新版 Gazebo，也没有运行任何新仿真。
 
 ## 1. 问题
 
@@ -25,9 +25,9 @@
 | 组件 | 现在 | 作用 | 新版中的对应 | 类别 |
 |---|---|---|---|---|
 | `libgazebo_ros2_control.so` + `gazebo_ros2_control/GazeboSystem` | 机械臂 4 个关节 `position_pid`，4 个轮子 `velocity_pid` | 机械臂与（插件模式下）轮子的 ros2_control 接口 | `gz_ros2_control-system` + `gz_ros2_control/GazeboSimSystem`；指令接口只有 position / velocity / effort，position 由“速度 = 增益 × 误差 × 更新率”实现，没有 PID 接口 [5, 6] | 有替代，但**行为不同**（4.2 节） |
-| `ScrMecanumBaseSystem`（`scr_base_control`，314 行） | 继承 `gazebo_ros2_control::GazeboSystemInterface`，用 `gazebo::physics` 读位姿、对底盘施力、对轮子 `SetForce`，内含编码器误差模型与模拟陀螺 | 默认底盘的仿真硬件接口 | 自定义硬件接口须继承 `gz_ros2_control::GazeboSimSystemInterface`，由 pluginlib 加载，官方有示例 `GazeboCustomSimSystem` [5, 6] | **重写**（4.3 节） |
+| `ScrMecanumBaseSystem`（`scr_base_control`，340 行） | 继承 `gazebo_ros2_control::GazeboSystemInterface`，用 `gazebo::physics` 读位姿、对底盘施力、对轮子 `SetForce`，内含编码器误差模型与模拟陀螺 | 默认底盘的仿真硬件接口 | 自定义硬件接口须继承 `gz_ros2_control::GazeboSimSystemInterface`，由 pluginlib 加载，官方有示例 `GazeboCustomSimSystem` [5, 6] | **重写**（4.3 节） |
 | `libscr_planar_move.so`（`scr_description`，195 行） | `gazebo::ModelPlugin`：订阅 `/cmd_vel`，速度 P 环对底盘施力，发布 `/odom` 与 TF | 早期配置（`base_control:=plugin`） | Classic 模型插件对应新版的“系统”（`ISystemConfigure` 替代 `Load`，更新回调替代事件连接，通过实体组件读写状态）[3] | **重写或停用**（4.4 节） |
-| `libscr_cutting_force.so`（`scr_description`，279 行） | `gazebo::ModelPlugin`：按切深与刀片相对墙面的速度计算力旋量，加在底盘或刀具上，发布 `/cutting_force/wrench` | 切割力验证（默认关闭） | 同上，重写为系统 | **重写**（4.4 节） |
+| `libscr_cutting_force.so`（`scr_description`，341 行） | `gazebo::ModelPlugin`：按切深与刀片相对墙面的速度计算力旋量，加在底盘或刀具上，发布 `/cutting_force/wrench` | 切割力验证（默认关闭） | 同上，重写为系统 | **重写**（4.4 节） |
 | `libgazebo_ros_joint_state_publisher.so` | 发布关节状态 | 机械臂与轮子的关节状态 | `gz::sim::systems::JointStatePublisher` + 话题桥 [2]；或直接用 ros2_control 的 `joint_state_broadcaster` | 直接替代 |
 | `libgazebo_ros_p3d.so` | 50 Hz 发布 `/ground_truth/odom` | 评估用真值 | 新版有位姿 / 里程计发布系统，经 `ros_gz_bridge` 转为 ROS 话题 **[未核对具体系统名与输出频率]** | 有替代 |
 | `libgazebo_ros_ray_sensor.so`（`ray`，360 线，10 Hz，σ = 1 cm） | 二维激光 | 墙面拟合、AMCL、代价地图 | `ray` 不再支持，改用 `type="gpu_lidar"`，世界中需加载 `Sensors` 系统（渲染引擎 ogre2），经 `ros_gz_bridge` 桥接 [2] | 有替代，**依赖渲染** |
@@ -37,8 +37,8 @@
 
 | 文件 | 内容 | 迁移要点 |
 |---|---|---|
-| `worlds/room.world` | 20 个 `<model>`；`model://sun`、`model://ground_plane`；世界插件 `libgazebo_ros_state.so`、`libgazebo_ros_properties.so`；6 个标记模型的 `<include>` | `sun` 与 `ground_plane` 改为 Fuel 地址或本地模型；一旦写了任何世界插件，默认插件不再自动加入，需要显式加 `Physics`、`UserCommands`、`SceneBroadcaster`、`Sensors`、`Imu` [2]；`GAZEBO_MODEL_PATH` 改为 `GZ_SIM_RESOURCE_PATH` [4] |
-| `models/scr_apriltag_tag36h11_{0..5}` 与生成脚本 `scripts/generate_apriltag_model.py` | 贴图通过 Ogre 材质脚本（`<material><script>`）加载 | 新版不支持 Ogre 材质脚本，要改用 `ambient` / `diffuse` 与 PBR 贴图 [4]；生成脚本同步修改。标记的打印尺寸与贴图边界直接影响检测精度，迁移后要复核 |
+| `worlds/room.world` | 20 个 `<model>`；`model://sun`、`model://ground_plane`；世界插件 `libgazebo_ros_state.so`、`libgazebo_ros_properties.so`；9 个标记模型的 `<include>` | `sun` 与 `ground_plane` 改为 Fuel 地址或本地模型；一旦写了任何世界插件，默认插件不再自动加入，需要显式加 `Physics`、`UserCommands`、`SceneBroadcaster`、`Sensors`、`Imu` [2]；`GAZEBO_MODEL_PATH` 改为 `GZ_SIM_RESOURCE_PATH` [4] |
+| `models/scr_apriltag_tag36h11_{0..8}` 与生成脚本 `scripts/generate_apriltag_model.py` | 贴图通过 Ogre 材质脚本（`<material><script>`）加载 | 新版不支持 Ogre 材质脚本，要改用 `ambient` / `diffuse` 与 PBR 贴图 [4]；生成脚本同步修改。标记的打印尺寸与贴图边界直接影响检测精度，迁移后要复核 |
 | `scr_viz/scr_viz/sdf_gen.py`、`spawn_wall_fixtures.py` | 生成并在线生成墙面线盒 / 插座等外观实体 | 生成的 SDF 与生成服务都要改（4.5 节） |
 
 ### 3.3 启动文件与构建依赖
@@ -99,7 +99,7 @@
 
 ### 4.6 仿真时钟
 
-本项目有两个缺陷来自 `/clock` 只有 10 Hz：导航确认超时与定点保持定时器成批触发（[execution_issues](../execution_issues/README.md) 第 2 节、[cutting_force](../cutting_force/README.md) 10.1 节）。新版中 `/clock` 由话题桥从 Gazebo 的时钟转发，频率与现在不同 **[未核对]**。这可能消除这类缺陷，也会改变依赖它的现有行为（例如 EKF 的输出频率只有 10 Hz 是受 `/clock` 限制）；迁移后要逐项复查执行层报告第 8 节列出的默认配置。
+本项目有两个缺陷来自 `/clock` 只有 10 Hz：导航确认超时与定点保持定时器成批触发（[execution_issues](../execution_issues/README.md) 第 2 节、[cutting_force](../cutting_force/README.md) 10.1 节）；`/clock` 现在由 `gazebo.yaml` 设为 100 Hz。新版中它由话题桥从 Gazebo 的时钟转发，频率与现在不同 **[未核对]**，会改变依赖它的行为（例如 EKF 的输出频率受 `/clock` 限制，`/clock` 为 10 Hz 时只有 10 Hz，100 Hz 时为 50 Hz）；迁移后要逐项复查执行层报告第 8 节列出的默认配置。
 
 ## 5. 资源占用
 
@@ -109,7 +109,7 @@
 |---|---|
 | [system_modernization](../system_modernization/README.md) 4.2 节 | 导航基准中 Gazebo 约占 45–50 % 单核；整机 4 核平均占用 36 %（MPPI）与 47 %（DWB） |
 | [demo](../demo/README.md) | Gazebo + Nav2 + 任务层 + 两台演示相机 + rosbag2 录制同时运行时，可用内存约 0.8 GB；RViz 不能与仿真同时运行 |
-| [cutting_force](../cutting_force/README.md) 13 节、[arm_trajectory](../arm_trajectory/README.md) 8 节 | 实际实时率约 0.8–0.85；同一台机器上同时运行其他计算任务会使任务失败 |
+| [cutting_force](../cutting_force/README.md) 16 节、[arm_trajectory](../arm_trajectory/README.md) 8 节 | 实际实时率约 0.8–0.85；同一台机器上同时运行其他计算任务会使任务失败 |
 | 本次 `ps` 抽样（单次快照，另一组 Gazebo 实验运行中） | `gzserver` 常驻内存约 535 MB，占用约 67 % 单核 |
 
 **新版的预期**：官方页面没有给出内存或处理器需求 [1–8]。与资源相关的两点结构性差异：
@@ -138,7 +138,7 @@
 
 | 步骤 | 内容 | 工作量 | 完成判据 |
 |---|---|---|---|
-| 0 | 完成当前在 Classic 上的验证（标记地图在线估计的 16 次运行、房间任务），打上版本标记，保留 Classic Docker 镜像 | — | 路线图中依赖 Classic 可比性的条目完成 |
+| 0 | 完成当前在 Classic 上的验证（房间任务、锁住轮子再切，见[路线图](../../ROADMAP.md)），打上版本标记，保留 Classic Docker 镜像 | — | 路线图中依赖 Classic 可比性的条目完成 |
 | 1 | **试点**：在 Docker 中装 Jazzy + Harmonic，只放房间世界与机器人（`GazeboSimSystem` 驱动机械臂、底盘先用官方示例接口），开激光与相机，测量内存、处理器与实时率 | 2–3 | 第 5 节的判据；不满足则停止迁移 |
 | 2 | 构建依赖、世界文件、标记模型（材质改 PBR）、生成脚本、`GZ_SIM_RESOURCE_PATH` | 2–3 | 世界加载无警告；标记贴图在相机图像中可检测 |
 | 3 | 传感器与话题桥（激光、相机、关节状态、真值），相机内参逐像素核对 | 2–3 | 感知精度测试与 Classic 相当 |
@@ -159,7 +159,7 @@
 
 理由：
 
-1. **可比性**：路线图上仍有依赖 Gazebo 的验证（标记地图在线估计、房间任务），它们的意义在于与已提交的 Classic 结果对照。现在换仿真器，这些对照就同时混入了仿真器的变化。
+1. **可比性**：路线图上仍有依赖 Gazebo 的验证（房间任务、锁住轮子再切），它们的意义在于与已提交的 Classic 结果对照。现在换仿真器，这些对照就同时混入了仿真器的变化。
 2. **收益暂时不大**：Classic 在 Humble / Ubuntu 22.04 上仍可安装运行，现有 Docker 镜像可以复现全部结果；迁移本身不产生新的方法或结论，主要收益是延长可维护性。
 3. **资源风险没有排除**：新版的激光也要渲染，本机没有独立显卡，能否维持现在的实时率无法从资料判断。
 4. **一次迁移比两次省**：Humble + Fortress 与 Humble 同时到期 [8]，之后仍要迁到 Jazzy + Harmonic；Humble 上用 Harmonic 需要非官方包且与 Classic 依赖冲突 [1]。

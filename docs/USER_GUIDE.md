@@ -1,6 +1,6 @@
 # 使用指南
 
-本文档说明如何编译、启动和使用 SCR 仿真系统：从环境准备、建图、导航，到单站开槽任务、多站开槽规划的执行和可视化。各模块的设计与实验结果见 [项目演进](EVOLUTION.md) 和 [实验报告](../README.md#项目演进与文档)。
+本文档说明如何编译、启动和使用 SCR 仿真系统：从环境准备、建图、导航，到单站开槽任务、多站开槽规划的执行和可视化。各模块的设计与实验结果见 [项目演进](EVOLUTION.md) 和 [实验报告](../README.md#文档)。
 
 - [1. 环境与编译](#1-环境与编译)
 - [2. 启动仿真](#2-启动仿真)
@@ -134,13 +134,13 @@ ros2 launch scr_description display.launch.py
 ```bash
 ros2 launch scr_bringup sim_nav.launch.py localization:=wheel   # 只用轮式里程计
 ros2 launch scr_bringup sim_nav.launch.py odom_error:=false     # 理想编码器
-ros2 launch scr_bringup sim_nav.launch.py plant:=wheels         # 轮子驱动底盘（实验，跟踪与里程计明显变差）
+ros2 launch scr_bringup sim_nav.launch.py plant:=wheels         # 轮子驱动底盘（实验，没有静摩擦，受力会蠕滑）
 ros2 launch scr_bringup sim_nav.launch.py base_control:=plugin  # 早期配置：/odom 为真值，用于复现早期结果
 ```
 
 本仓库中早于系统层现代化的实验数据（精对位、多站执行、时间模型标定）都在早期配置下取得（仿真配置 v2，`/odom` 为真值，NavFn + DWB）。复现这些数据时使用 `base_control:=plugin`，需要时再加 `params_file:=` 指向 `nav2_params_dwb.yaml`；多站执行的数据还需要早期的站间语义（单标记、站间只用里程计），见 [6.4](#64-定位标记地图与横移比例估计) 末尾。
 
-编码器的横移打滑（3 %）使里程计横移距离偏大。默认的精对位参数用墙上的多标记地图和 EKF 中在线估计的横移比例补偿这一项，11 站开槽中最大的到站误差（底盘，补偿前）为 1.6–2.5 mm（默认配置，4 次运行），补偿后的刀尖沿墙误差最大 0.6–1.1 mm；只用一个标记、站间只靠里程计时两者都约 25 mm，见 [6.4](#64-定位标记地图与横移比例估计)。
+编码器的横移打滑（3 %）使里程计横移距离偏大。默认的精对位参数用墙上的多标记地图和 EKF 中在线估计的横移比例补偿这一项，11 站开槽中最大的到站误差（底盘，补偿前）为 1.6–2.5 mm（默认配置，4 次运行），补偿后的刀尖沿墙误差最大 0.6–1.1 mm（示例墙上每一站到站时都看得到标记，看不到时误差可达 8.6 mm，见 [7.3](#73-执行)）；只用一个标记、站间只靠里程计时两者都约 25 mm，见 [6.4](#64-定位标记地图与横移比例估计)。
 
 ### 2.5 切割力与定点保持的控制律
 
@@ -151,17 +151,18 @@ ros2 launch scr_bringup sim_nav.launch.py base_control:=plugin  # 早期配置�
 | `cutting_force` | `false` | `true` 时在模型中加载 `libscr_cutting_force.so`，按切割力模型在刀具上施加力旋量 |
 | `cutting_force_params` | 空 | 插件参数，形式为 `"键=值;键=值"`，例如 `"specific_energy=1.5e9;apply_to=base"` |
 | `base_max_accel` / `base_max_ang_accel` | 空 | 力控底盘的驱动力 / 力矩上限（以加速度给出）；空 = 5 m/s²、10 rad/s² |
-| `base_friction_mu` | 空 | 力控底盘改用一个共用的轮地摩擦限制：驱动力与力矩满足 \|F\| + \|M_z\| / l ≤ μ·M·g（l = 0.386 m，接地点到中心的距离），上一行的两个上限不再起作用。这是各向同性近似：麦克纳姆轮只沿辊子轴向传力，纯平移只能用到 0.707·μ·M·g，切割时所需的摩擦系数约被低估 12 %。与定点保持的 `hold.friction_mu` 取同一个值。轮驱底盘（`plant:=wheels`）下它是轮地接触的摩擦系数 |
+| `base_friction_mu` | 空 | 力控底盘改用一个共用的轮地摩擦限制：驱动力与力矩满足 \|F\| + \|M_z\| / l ≤ μ·M·g（l = 0.386 m，接地点到中心的距离），上一行的两个上限不再起作用。这是各向同性近似：麦克纳姆轮只沿辊子轴向传力，纯平移只能用到 0.707·μ·M·g，切割时所需的摩擦系数在进给 5.5 mm/s 时约被低估 12 %、8.8 mm/s 时约 17 %（刀具在最不利位置）。与定点保持的 `hold.friction_mu` 取同一个值。轮驱底盘（`plant:=wheels`）下它是轮地接触的摩擦系数 |
 | `base_params` | 空 | 改写底盘硬件接口的其他参数，形式为 `"键=值;键=值"`，例如 `"velocity_source=link"`；参数表见 [`scr_base_control`](../src/scr_base_control/README.md)。只在 `gazebo.launch.py` 中提供，用于对照试验 |
 
 插件的话题：`cutting_force/engagement`（切深，`std_msgs/Float64`，执行器按轨迹时间表发布）、`cutting_force/feed_direction`（这一刀沿刀片方向的进给方向 ±1，`std_msgs/Int8`，同样由执行器发布；下刀时进给为零，切向力的方向由它决定。插件参数 `fixed_rotation=false` 时不使用它，受力随瞬时进给方向变号；`slot_contact=false` 时不判断刀片是否碰到材料，按计划切深一直施力；刀片退离已切出范围的边缘不超过 `contact_clearance`（沿墙，默认 3e-5 米）、`contact_clearance_up`（高度方向，默认 1e-4 米）时仍算接触。两个 `false` 的取法只用于与早期的规则对照）、`cutting_force/expected_wrench`（执行器按名义模型预计的力旋量，用作前馈）、`cutting_force/test_wrench`（直接给定外力，用于阶跃试验）、`cutting_force/wrench`（实际施加的力旋量）。
 
-定点保持的控制律由节点 `/base_hold` 的参数 `hold.mode` 选择（参数文件中写在 `base_hold:` 或 `/**:` 一节下，写在 `task_skills:` 下不起作用）：`dob`（默认，扰动观测器）、`p`（比例保持）、`pi`、`pid`、`lqg`。控制律按 50 Hz 的里程计设计；里程计变慢或丢帧时按时间戳之差一次推进多个周期并重新计算增益，间隔固定时 200 ms 以内稳定（离线计算，刀具在墙外；`pid` 为 100 ms），间隔来回变化的情形没有证明，更长的中断中扰动估计保持不变（[执行层排查](experiments/execution_issues/README.md) 6.7 节）。另有 `hold.max_lin`、`hold.max_ang`、`hold.observer_bandwidth`、`hold.delay_steps`、`hold.feedforward_topic`、`hold.feedforward_gain`，以及 `hold.friction_mu`（默认 0 = 不用；大于 0 时三个轴的指令共用轮地摩擦限制，超出时按比例缩小）。切割期间另有监督，出现下列情形之一时取消机械臂轨迹、沿伸缩轴退刀，这一次切割按失败处理（之后的恢复见 [7.3](#73-执行)）：里程计给出的刀尖偏移超过 `hold.max_tip_error`（默认 0.05 m，0 = 不作监督）；激光测得的离墙距离、朝向变化中里程计没有反映的部分超过 10 mm / 1.5°（轮子打滑）；里程计或激光测墙中断超过 2 s，无法判断底盘是否停在原处。上限远大于正常切割时的偏移，只用来在底盘失去控制时停下，不是成槽精度的指标；沿墙方向的打滑激光看不到。测墙只用切割开始时落在主平面上的光束，旁边有门扇、壁柱的边缘时不会误判。
+定点保持的控制律由节点 `/base_hold` 的参数 `hold.mode` 选择（参数文件中写在 `base_hold:` 或 `/**:` 一节下，写在 `task_skills:` 下不起作用）：`dob`（默认，扰动观测器）、`p`（比例保持）、`pi`、`pid`、`lqg`。控制律按 50 Hz 的里程计设计；里程计变慢或丢帧时按时间戳之差一次推进多个周期并重新计算增益，间隔固定时 200 ms 以内稳定（离线计算，刀具在墙外；`pid` 为 100 ms），间隔来回变化时没有稳定性证明（离线检查的 834 种循环，刀具在墙外时全部收敛，切割中有 11 种发散），更长的中断中扰动估计保持不变（[执行层排查](experiments/execution_issues/README.md) 6.7 节）。另有 `hold.max_lin`、`hold.max_ang`、`hold.observer_bandwidth`、`hold.delay_steps`、`hold.feedforward_topic`、`hold.feedforward_gain`，以及 `hold.friction_mu`（默认 0 = 不用；大于 0 时三个轴的指令共用轮地摩擦限制，超出时按比例缩小）。切割期间另有监督，出现下列情形之一时取消机械臂轨迹、沿伸缩轴退刀，这一次切割按失败处理（之后的恢复见 [7.3](#73-执行)）：里程计给出的刀尖偏移超过 `hold.max_tip_error`（默认 0.05 m，0 = 不作监督）；激光测得的离墙距离、朝向变化中里程计没有反映的部分超过 10 mm / 1.5°（轮子打滑）；里程计或激光测墙中断超过 2 s，无法判断底盘是否停在原处。上限远大于正常切割时的偏移，只用来在底盘失去控制时停下，不是成槽精度的指标；沿墙方向的打滑激光看不到。测墙只用切割开始时落在主平面上的光束，旁边有门扇、壁柱的边缘时不会误判。
 
 带切割力执行多站任务时用 [`arm_motion_cutting.yaml`](../src/scr_arm_controller/config/arm_motion_cutting.yaml)：进给由切割力模型给出上限（烧结砖 5.5 mm/s，按摩擦系数 0.3、安全系数 1.5 的静力学计算，不覆盖切入、切出等瞬态），定点保持为扰动观测器 + 前馈，并放宽保持限幅。比例保持在带力切割下会被推开数厘米，不要与 `cutting_force:=true` 一起使用。
 
 ```bash
-ros2 launch scr_bringup sim_nav.launch.py gui:=false rviz:=false cutting_force:=true base_max_ang_accel:=75 \
+ros2 launch scr_bringup sim_nav.launch.py gui:=false rviz:=false cutting_force:=true \
+    base_max_ang_accel:=75 base_friction_mu:=0.3 \
     arm_motion_params:=$(ros2 pkg prefix scr_arm_controller)/share/scr_arm_controller/config/arm_motion_cutting.yaml \
     cutting_force_params:="apply_to=base;engagement=topic;tip_offset=0.2044"
 ```
@@ -344,7 +345,7 @@ motion:
   dry_run_gap: 0.005     # 空切间隙（米），见下文
 ```
 
-行为树执行器读取上面列出的字段。示例文件中另有 `position_tolerance`、`angle_tolerance_deg`、`observe_joint1`、`base_hold` 与 `scanning.z_*` 等字段，它们来自早期的顺序程序，当前执行路径不读取：第一版对位的容差（1 cm / 1°）、观测滑台高度（−0.15 m）与扫描范围由技能服务器内置，扫描与切割期间始终定点保持。
+行为树执行器读取上面列出的字段。示例文件中另有 `position_tolerance`、`angle_tolerance_deg`、`observe_joint1`、`base_hold` 与 `scanning.z_*` 等字段，它们来自早期的顺序程序，当前执行路径不读取：第一版对位的容差（1 cm / 1°）与扫描范围由技能服务器内置，观测滑台高度由参数 `alignment.observe_joint1` 给定（默认 −0.15 m，见 [6.3](#63-精对位参数)），扫描与切割期间始终定点保持。
 
 **空切**：Gazebo 中的墙是刚体，刀具按切割点压入墙面会把整台机器人顶开（约 9 mm、3–4°）。设置 `motion.dry_run_gap` 后，处于切深的点按激光实测墙距整体后移，刀尖最深处停在墙前该距离，只验证轨迹位置。真机上删去此项。
 
@@ -388,7 +389,7 @@ ros2 run scr_arm_controller navigation_cutting_task task_at_target.yaml
 
 激光只能观测离墙距离与朝向，沿墙位置只有看到定位标记时才可观测；站间横移时，沿墙位置由轮式里程计外推。默认配置用两种办法限制外推误差：
 
-- **标记地图**：墙上布置多个已知位置的 AprilTag，画面中的任一地图内标记都更新沿墙位置。默认地图 [`config/tag_map.yaml`](../src/scr_arm_controller/config/tag_map.yaml) 使用 room3 南墙上的 ID 0、2、4（间距 0.6 m）；
+- **标记地图**：墙上布置多个 AprilTag，画面中的任一地图内标记都更新沿墙位置。参考标记的位置视为已知，其余标记的位置默认在线估计，地图文件中的数值只作先验（`alignment.estimate_tag_map`）。默认地图 [`config/tag_map.yaml`](../src/scr_arm_controller/config/tag_map.yaml) 使用 room3 南墙上的 ID 0、2、4（间距 0.6 m）；
 - **横移比例估计**：在 EKF 中估计里程计横移的比例误差，看不到标记时按修正后的里程计外推。带标记的横移（同一个标记在画面内移动，或在两个已知间距的标记之间移动）提供估计所需的信息；往返同一位置不提供。
 
 地图格式（解析见 [`tag_map.py`](../src/scr_arm_controller/scr_arm_controller/tag_map.py)）：
@@ -405,15 +406,15 @@ tag_map:
     - {id: 4, u: 1.2, v: 0.70, sigma: 0.003}   # 可逐个标记给出 sigma
 ```
 
-地图之外的标记 ID 被检测器忽略，因此可以在同一个世界中只换地图来比较不同的布置。`room.world` 中 ID 0 两侧另有 ID 1–5（间距 0.3 m，见 [`scr_description`](../src/scr_description/README.md)）；实验用的其他地图在 [`along_wall_accuracy/maps/`](experiments/along_wall_accuracy/maps/)。
+地图之外的标记 ID 被检测器忽略，因此可以在同一个世界中只换地图来比较不同的布置。`room.world` 中 ID 0 两侧另有 ID 1–8（1–5 间距 0.3 m，6–8 在 u = −0.6、1.8、2.4 m，见 [`scr_description`](../src/scr_description/README.md)）；实验用的其他地图在 [`along_wall_accuracy/maps/`](experiments/along_wall_accuracy/maps/)，铺满作业范围的六标记地图为 [`tags_covered.yaml`](experiments/other_walls/tags_covered.yaml)。
 
 布置标记的依据（[沿墙精度报告](experiments/along_wall_accuracy/README.md)）：
 
-- **间距不超过相机的可见窗口**：离墙 0.70 m、观测位姿下，标记在底盘相对它 −0.39 … +0.44 m 内可用（约 0.83 m 宽）。间距 0.6 m 时每个停靠站都有可见标记；0.3 m 没有可区分的改善；1.2 m 留下 0.37 m 的无标记区，区内误差回到只用里程计时的水平；
-- **记录实际粘贴位置**：地图位置误差几乎一比一进入结果（±3 mm 的记录偏差使最大到站误差由 2.8 mm 增大到 5.2 mm，底盘，补偿前），标记贴好后应测量其位置，`sigma_position` 填测量的不确定度；
-- **高度与观测位姿一致**：相机随滑台升降，标记中心要比观测位姿下的相机高 0.20 m，默认 0.70 m 对应 `alignment.observe_joint1` = −0.15 m。切割位姿下滑台较低，标记会落到画面上沿之外；
-- **贴在机械臂可达高度以上，就不会挡住槽线**：可达高度为 0.27–0.80 m，默认的 0.70 m 在其中，标记要作为障碍参与规划。改贴到 0.95 m 并把 `alignment.observe_joint1` 设为 0.10 后，标记与任何一条槽都不冲突，代价是滑台多走一段，每站平均多用约 0.3–1 s（[新墙面报告 6.3 节](experiments/other_walls/README.md#63-把标记贴到可达高度以上)）；
-- **比例估计需要带标记的横移**：只有一个标记时，前几站在其视野内的净横移（本例约 0.66 m）把 `s` 估计到 σ ≈ 0.3 %，之后的外推误差按 σ_s × 外推距离增长（每米约 3 mm）。多标记 + 比例估计（默认）不依赖这一条件。
+- **间距不超过相机的可见窗口**：离墙 0.70 m、观测位姿下，标记在底盘相对它 −0.39 … +0.44 m 内可用（约 0.83 m 宽）。间距 0.6 m 时，示例墙上每个停靠站都有可见标记；0.3 m 没有可区分的改善；1.2 m 留下 0.37 m 的无标记区，区内误差回到只用里程计时的水平；
+- **参考标记须测准**：它定义墙面坐标原点，位置误差全部进入结果。其余标记的位置默认在线估计，记录值偏 ±5 mm 时到站误差（底盘，补偿前）没有增大，刀尖沿墙误差（补偿后）由 0.62 / 0.75 mm 增到 0.87 / 1.08 mm（各 2 次运行，只检验到 ±5 mm），`sigma_position` 填记录值的不确定度；`estimate_tag_map: false` 时地图误差几乎一比一进入结果（±3 mm 的记录偏差使最大到站误差由 2.8 mm 增大到 5.2 mm，底盘，补偿前），须逐个测量；
+- **高度与观测位姿一致**：相机随滑台升降，标记中心要比观测位姿下的相机高 0.20 m，默认 0.70 m 对应 `alignment.observe_joint1` = −0.15 m。切在离地约 0.37 m 以下时滑台较低，标记会落到画面上沿之外，所以横移前要先回到观测位姿；
+- **贴在机械臂可达高度以上，就不会挡住槽线**：可达高度为 0.27–0.80 m，默认的 0.70 m 在其中，标记要作为障碍参与规划。改贴到 0.95 m 并把 `alignment.observe_joint1` 设为 0.10 后，标记与任何一条槽都不冲突，代价是滑台多走一段，每站平均多用约 0.3–1.2 s（[新墙面报告 6.3 节](experiments/other_walls/README.md#63-把标记贴到可达高度以上)）；
+- **比例估计需要带标记的横移**：只有一个标记时，前几站在其视野内的净横移（本例约 0.66 m）把 `s` 估计到 σ ≈ 0.3 %，之后的外推误差按 σ_s × 外推距离增长（每米约 3 mm）。多标记 + 比例估计（默认）在每个停靠站都看得到标记时不依赖这一条件；有停靠站超出标记范围时，离开标记之前应已有带标记的横移，或把标记铺满作业范围（[换墙面验证](experiments/other_walls/README.md#6-把标记铺满作业范围) 第 6 节）。
 
 | 配置（11 站，各 2 次运行） | 最大到站误差（底盘，补偿前） | 总耗时 |
 |---|---|---|
@@ -421,7 +422,7 @@ tag_map:
 | 一个标记，横移时保留标记更新 | 14.4 mm | 297 s |
 | 标记间距 0.6 m | 2.8 mm | 296 s |
 | 一个标记 + 横移比例估计 | 1.3 mm | 294 s |
-| 标记间距 0.6 m + 横移比例估计（默认） | 1.5 mm（平均 0.7 mm） | 295 s |
+| 标记间距 0.6 m + 横移比例估计（当时的默认：已知地图、逐点执行；当前默认的数据见 [7.3](#73-执行)） | 1.5 mm（平均 0.7 mm） | 295 s |
 
 按行程回到标记重新对位（行为树执行器参数 `realign_distance`，[7.3](#73-执行)）对这种方向固定的比例误差无效（阈值 0.3 m 时 17.5 mm、+48 s），默认关闭。
 
@@ -431,7 +432,7 @@ tag_map:
 
 ```bash
 sed -e 's/tag_map: tag_map.yaml/tag_map: ""/' -e 's/estimate_scale: true/estimate_scale: false/' \
-    -e 's/strafe_tag_updates: true/strafe_tag_updates: false/' \
+    -e 's/estimate_tag_map: true/estimate_tag_map: false/' -e 's/strafe_tag_updates: true/strafe_tag_updates: false/' \
     $(ros2 pkg prefix scr_arm_controller)/share/scr_arm_controller/config/fine_alignment.yaml \
     > /tmp/fine_alignment_single_tag.yaml
 ros2 launch scr_bringup sim_nav.launch.py gui:=false alignment_params:=/tmp/fine_alignment_single_tag.yaml
@@ -530,7 +531,7 @@ ros2 run scr_planner execute_slot_plan.py /tmp/plan.yaml /tmp/run_realign --dry-
 
 示例任务（两条槽、11 站）在默认配置下各站耗时之和约 160–168 s，连同导航与首次精对位约 200 s 仿真时间。
 
-**精度与里程计**：激光只观测离墙距离与朝向，站间的沿墙位置靠标记与里程计。报告中区分两个指标：**到站误差（底盘，补偿前）**是底盘真值相对停靠站目标的沿墙偏差，**刀尖沿墙误差（补偿后）**是机械臂按测得的残差平移之后刀尖的偏差。当前默认配置（编码器误差模型 + EKF，标记间距 0.6 m，在线估计标记地图与横移比例）执行 11 站，每次运行中最大的到站误差为 1.61–2.46 mm（中位数 1.76 mm），刀尖沿墙误差为 0.62–1.08 mm（中位数 0.81 mm，n = 4 次 Gazebo 运行，空切）；只用一个标记、站间只靠里程计外推时，到站误差随离标记的距离线性增长，中位数 24.7 mm。早期配置（`base_control:=plugin`，`/odom` 为真值）下为 0.2–0.3 mm 量级。详见 [沿墙精度报告](experiments/along_wall_accuracy/README.md)。
+**精度与里程计**：激光只观测离墙距离与朝向，站间的沿墙位置靠标记与里程计。报告中区分两个指标：**到站误差（底盘，补偿前）**是底盘真值相对停靠站目标的沿墙偏差，**刀尖沿墙误差（补偿后）**是机械臂按测得的残差平移之后刀尖的偏差。当前默认配置（编码器误差模型 + EKF，标记间距 0.6 m，在线估计标记地图与横移比例）执行 11 站，每次运行中最大的到站误差为 1.61–2.46 mm（中位数 1.76 mm），刀尖沿墙误差为 0.62–1.08 mm（中位数 0.81 mm，n = 4 次 Gazebo 运行，空切）。这只适用于到站时看得到标记的停靠站：六面新墙上，看得到标记的 84 站刀尖误差最大 1.4 mm，看不到的 72 站最大 8.6 mm（[换墙面验证](experiments/other_walls/README.md#52-沿墙误差) 5.2 节）。只用一个标记、站间只靠里程计外推时，到站误差随离标记的距离线性增长，中位数 24.7 mm。早期配置（`base_control:=plugin`，`/odom` 为真值）下为 0.2–0.3 mm 量级。详见 [沿墙精度报告](experiments/along_wall_accuracy/README.md)。
 
 **录制数据包**：需要事后作图或回放估计过程时，在任务开始前另开终端录制 rosbag2（录到仓库之外，每次 11 站运行约 150–180 MiB）：
 
@@ -556,6 +557,7 @@ ros2 bag record -o ~/scr_bags/run1 --use-sim-time \
 | `rot_speed` / `rot_accel` | 2.5 rad/s / 12 rad/s² | 刀片转向 |
 | `jerk_time` | 0.05 s | 加速度升到上限的时间，0 = 梯形速度曲线 |
 | `dwell` | 0.2 s | 下刀到位后、开始进给前的等待 |
+| `start_lead` | 0.15 s | 轨迹起始时刻的提前量，须大于机械臂控制器状态的发布周期（`/clock` 为 100 Hz 时 0.02 s，10 Hz 时 0.1 s） |
 | `feed_ramp_time` | 0 | 进给 / 下刀速度从 0 升到设定值的最短时间，0 = 只受 `feed_accel` 限制 |
 | `cut_dwell` | 0 | 一刀切完后、退刀前的等待 |
 | `split_plunge` | `false` | 下刀段在刀尖接触墙面处先停一下 |
@@ -583,7 +585,7 @@ ros2 param set /task_skills arm_motion.mode point_to_point                      
 | `align_v2` | 行为树改造之前、精对位第二版、单标记，`/odom` 为真值 | `phases` | 2.83 s | 0.0984 m/s | 2.049 s |
 | `align_v1` | 第一版精对位，用于复现早期报告的数字 | `joint` | 4.40 s | 0.0945 m/s | 2.034 s |
 
-`plan_wall_slots.py`、`task_planning_benchmark.py` 与 `task_planning_report.py` 都接受 `--time-model`：前者默认 `traj_v1`，后两者默认 `align_v3`。`traj_v1` 对未参与标定的联合规划预测 160.9 s，当时实测 159.9–160.3 s；此后程序有过改动（仿真时钟、到位判定、传感器接收），现在的运行比它长 2 %–5 %，`traj_v2` 在没有参与标定的 6 次运行上相差 −1.1 % 至 +2.0 %（[新墙面报告 5.1 节](experiments/other_walls/README.md#51-耗时)）。两者给出的方案几乎相同（400 面随机墙中有方案的 320 面，318 面相同或等价），默认值保留 `traj_v1`，与存档的基准一致。逐点执行时，`align_v3` 对 5 次未参与标定的运行（联合规划、规则路线与 11 站规划）预测各站耗时之和的误差为 −1.7 … +0.7 s（≤ 0.7 %）；`align_v2` 每次运行低估 18–21 s，只用于复现此前的报告（[plan_validation](experiments/plan_validation/README.md)）。
+`plan_wall_slots.py`、`task_planning_benchmark.py` 与 `task_planning_report.py` 都接受 `--time-model`：前者默认 `traj_v1`，后两者默认 `align_v3`。`traj_v1` 对未参与标定的联合规划预测 160.9 s，当时实测 159.9–160.3 s；此后程序有过改动（仿真时钟、到位判定、传感器接收），现在的运行比它长 2 %–5 %，`traj_v2` 在没有参与标定的 6 次运行（任务与标定时相同，换了打滑种子）上相差 −1.1 % 至 +2.0 %（[新墙面报告 5.1 节](experiments/other_walls/README.md#51-耗时)）。两者给出的方案几乎相同（400 面随机墙中有方案的 320 面，318 面相同或等价），默认值保留 `traj_v1`，与存档的基准一致。逐点执行时，`align_v3` 对 5 次未参与标定的运行（联合规划、规则路线与 11 站规划）预测各站耗时之和的误差为 −1.7 … +0.7 s（≤ 0.7 %）；`align_v2` 每次运行低估 18–21 s，只用于复现此前的报告（[plan_validation](experiments/plan_validation/README.md)）。
 
 用新的执行记录（实验记录器的结果目录）重标定：
 
@@ -705,7 +707,7 @@ colcon build && colcon test && colcon test-result --verbose
 colcon test --packages-select scr_planner     # 只测单个包
 ```
 
-测试包括 C++ gtest（规划器、麦克纳姆运动学与编码器误差模型、行为树结构与任务文件解析）、pytest 单元测试和 flake8 / pep257 代码风格检查；GitHub Actions 在 `ros:humble` 容器中执行同样的编译与测试。行为树结构测试用模拟技能节点运行两棵树，不需要 Gazebo。
+测试包括 C++ gtest（规划器、麦克纳姆运动学与编码器误差模型、切割力模型、行为树结构与任务文件解析）、pytest 单元测试和 flake8 / pep257 代码风格检查；GitHub Actions 在 `ros:humble` 容器中执行同样的编译与测试。行为树结构测试用模拟技能节点运行两棵树，不需要 Gazebo。
 
 各实验的复现命令在对应报告的“复现”一节：
 
@@ -722,10 +724,12 @@ colcon test --packages-select scr_planner     # 只测单个包
 | 多站沿墙精度：标记地图、横移比例估计、按行程重新对位 | 是 | [along_wall_accuracy](experiments/along_wall_accuracy/README.md) |
 | 机械臂连续轨迹与逐点执行的对比、参数扫描、时间模型 `traj_v1` | 标定与出图部分否 | [arm_trajectory](experiments/arm_trajectory/README.md) |
 | 导航停滞、切割停顿、启动失败、慢速 EKF 的排查；扰动观测器空切对照；单条槽精度复测 | 是（分析脚本可只用已提交的数据） | [execution_issues](experiments/execution_issues/README.md) |
-| 标记地图在线估计的离线评估、录制数据回放、墙角精度估算 | 否 | [tag_map_estimation](experiments/tag_map_estimation/README.md) |
-| 切割力模型、平台可行性、定点保持控制律（离线）；Gazebo 阶跃试验与带力整墙运行；进给上限、时间模型 `cut_brick_v1` | 第 10 节与标定数据是，其余否 | [cutting_force](experiments/cutting_force/README.md) |
+| 标记地图在线估计的离线评估、录制数据回放、墙角精度估算；Gazebo 验证 | 第 8 节是，其余否 | [tag_map_estimation](experiments/tag_map_estimation/README.md) |
+| 切割力模型、平台可行性、定点保持控制律（离线）；Gazebo 阶跃试验与带力整墙运行；进给上限、时间模型 `cut_brick_v1` | 第 10 节、第 13–14 节的带力运行与标定数据是，其余否 | [cutting_force](experiments/cutting_force/README.md) |
 | 无合规方案墙面的替代方案；房间级规划（200 个随机房间） | 否 | [room_planning](experiments/room_planning/README.md) |
 | 时间模型 `align_v3` 标定；联合规划与规则路线的 Gazebo 执行 | 标定部分否 | [plan_validation](experiments/plan_validation/README.md) |
+| 换墙面验证：六面随机墙上的预测与执行，标记铺满作业范围的对照 | 选墙与预测否，其余是 | [other_walls](experiments/other_walls/README.md) |
+| 仿真器迁移评估（书面评估） | 否 | [gazebo_migration](experiments/gazebo_migration/README.md) |
 
 注意各报告所用的配置：定点保持改为扰动观测器、标记地图改为在线估计之前的报告，数据是在 `hold.mode: p`、`alignment.estimate_tag_map: false` 下测得的，复现时在技能服务器的参数文件中显式写上这两项（`along_wall_accuracy/run_experiment.py` 的各配置已固定后一项）。此外，系统层现代化之前的实验（精对位、多站执行、时间模型）在早期配置（`base_control:=plugin`，`/odom` 为真值，NavFn + DWB）下取得，复现时按 [2.4](#24-底盘里程计与定位) 设置启动参数；沿墙精度实验之前的多站数据还要用早期的站间语义（单标记、站间只用里程计，[6.4](#64-定位标记地图与横移比例估计)）。各报告的“复现”一节给出了对应的命令。
 
@@ -772,7 +776,7 @@ ros2 run rqt_image_view rqt_image_view /front_camera/image_raw
 
 对位需要激光看到墙面、相机看到定位标记（相机水平视场 80°）。导航目标离标记太远或偏角太大时，标记可能不在视野内；此时调整任务文件中的 `navigation` 位姿，使机器人停在标记正前方 1–2 m 处。对位在 50 s 仿真时间内未收敛时如实报告失败。
 
-多站执行中，技能服务器的日志或 `/task_skills/wall_estimate` 的 `tag_ids` 为空、`tag_state` 报告未检测到标记时：确认 `alignment.observe_between_stations` 为 `true`（切割位姿下滑台较低，0.70 m 高的标记落在画面上沿之外），并确认画面中的标记 ID 在标记地图中（地图之外的 ID 被忽略）。
+多站执行中，技能服务器的日志或 `/task_skills/wall_estimate` 的 `tag_ids` 为空、`tag_state` 报告未检测到标记时：确认 `alignment.observe_between_stations` 为 `true`（切在离地约 0.37 m 以下时滑台较低，0.70 m 高的标记落在画面上沿之外），并确认画面中的标记 ID 在标记地图中（地图之外的 ID 被忽略）；标记贴在别的高度时，`alignment.observe_joint1` 要相应修改（[6.4](#64-定位标记地图与横移比例估计)）。
 
 ### 10.5 TF 查询失败
 
@@ -799,7 +803,7 @@ export LIBGL_ALWAYS_SOFTWARE=1
 
 ### 10.8 关闭仿真时 `mecanum_controller` 报错退出
 
-只出现在早期配置（`base_control:=plugin`）下：按 Ctrl-C 关闭仿真时，launch 会显示 `mecanum_controller` 以非零码退出。这是该节点未处理关闭信号导致的退出报错，不影响仿真和实验结果，已列入 [路线图](ROADMAP.md)。
+只出现在早期配置（`base_control:=plugin`）下：按 Ctrl-C 关闭仿真时，launch 会显示 `mecanum_controller` 以非零码退出。这是该节点未处理关闭信号导致的退出报错，不影响仿真和实验结果。
 
 ### 10.9 客户端一直显示“等待行为树执行器”
 
@@ -821,7 +825,7 @@ ros2 lifecycle get /bt_navigator                    # 应为 active
 
 - 确认用的是默认精对位参数：启动日志中技能服务器应报告加载了标记地图（标记个数与最大间距）；`/task_skills/wall_estimate` 的 `scale_estimated` 为 `true`，`lateral_scale` 在几站之后收敛到约 −3 %（`sigma_scale` 约 0.3 %）；
 - 看 `stations.csv` 的 `tags_used` 与 `since_fix_m`：某些站没有用到标记、无标记行程大，说明这一段没有可见标记，应缩小标记间距（[6.4](#64-定位标记地图与横移比例估计)）；
-- 确认技能服务器的局部闭环用的是 `/wheel/odom`（启动日志中技能服务器的 `odom_topic`）。EKF 的 `/odom` 在 `/clock` 为 10 Hz 时只有 10 Hz，会使局部闭环变慢；底盘控制器的 `average_twist` 若被设为 `false`，EKF 在 mm/s 级运动下还会有约 0.3–0.5 mm/s 的偏差（[执行层排查](experiments/execution_issues/README.md) 第 5 节）；
+- 确认技能服务器的局部闭环用的是 `/wheel/odom`（`ros2 param get /task_skills odom_topic`）。EKF 的 `/odom` 在 `/clock` 为 10 Hz 时只有 10 Hz，会使局部闭环变慢；底盘控制器的 `average_twist` 若被设为 `false`，EKF 在 mm/s 级运动下还会有约 0.3–0.5 mm/s 的偏差（[执行层排查](experiments/execution_issues/README.md) 第 5 节）；
 - 需要排除里程计误差时用 `odom_error:=false` 或早期配置 `base_control:=plugin`。
 
 按行程重新对位（`realign_distance`）不能修正这种误差，只增加耗时。
@@ -841,7 +845,7 @@ Gazebo 中底盘有一部分转动（零速度指令下约 0.08°/s）只出现�
 
 ### 10.13 导航在目标附近原地慢转或停住 10–15 s 才报告到达
 
-`bt_navigator` 的日志中出现 `Timed out while waiting for action server to acknowledge goal request for follow_path`，随后 `Running spin`：行为树把控制器的目标误判为失败，`Spin` 与仍在执行的控制器同时发速度指令。原因是确认时限按仿真时间计，而 `/clock` 每 0.1 s 才更新一次。检查 Nav2 参数文件中 `bt_navigator` 的 `default_server_timeout`：本项目默认 1000 ms；自己的参数文件若沿用 Nav2 的 20 ms 就会偶发这一现象。排查过程见 [执行层排查](experiments/execution_issues/README.md) 第 2 节。
+`bt_navigator` 的日志中出现 `Timed out while waiting for action server to acknowledge goal request for follow_path`，随后 `Running spin`：行为树把控制器的目标误判为失败，`Spin` 与仍在执行的控制器同时发速度指令。原因是确认时限按仿真时间计，而 `/clock` 为 Gazebo 缺省的 10 Hz 时每 0.1 s 才更新一次（本项目默认 100 Hz）。检查 Nav2 参数文件中 `bt_navigator` 的 `default_server_timeout`：本项目默认 1000 ms；自己的参数文件若沿用 Nav2 的 20 ms 就会偶发这一现象。排查过程见 [执行层排查](experiments/execution_issues/README.md) 第 2 节。
 
 ### 10.14 启动时 Nav2 一直没有激活、行为树执行器 300 s 后退出
 
@@ -861,6 +865,16 @@ Gazebo 中底盘有一部分转动（零速度指令下约 0.08°/s）只出现�
 开始切割前还会检查到站残差，下面两种情形本站不切割，同样由行为树重新对位：`到站后没有得到墙面测量`；`到站后残余误差超出补偿范围`（横向 20 mm、离墙 10 mm、朝向 1.5°）。`激光与估计不一致 …，按激光重新确定` 只是警告：底盘停下后有过里程计没有反映的运动，离墙距离与朝向已改用激光的测量，切割继续。
 
 阈值见 [`scr_arm_controller` 的参数表](../src/scr_arm_controller/README.md#精对位)，背景见 [执行层排查](experiments/execution_issues/README.md) 第 11 节。
+
+### 10.16 切割中止并退刀
+
+切割期间底盘离开保持点或测量中断时，技能服务器停下机械臂、沿伸缩轴退刀，并按切割失败上报（判据见 [2.5](#25-切割力与定点保持的控制律)，之后的恢复见 [7.3](#73-执行)）。日志以“中止切割并退刀”结尾：
+
+| 日志 | 含义 | 处理 |
+|---|---|---|
+| `底盘被推离保持点，刀尖偏移 … mm，超过上限 … mm` | 里程计测得的偏移超过 `hold.max_tip_error`：切削力超出定点保持的能力 | 带切割力运行时使用 `arm_motion_cutting.yaml`，`hold.mode` 不要设为 `p` 或 `pi`（离线重放中比例保持偏出约 75 mm，`pi` 切完后的瞬态达 57–70 mm，都超过默认的 50 mm）；仍然出现时降低进给 |
+| `轮子打滑：激光测得离墙距离变化 … mm、朝向变化 …°，里程计没有反映` | 所需的力超过轮地摩擦，或底盘受到外力 | 检查地面与轮子；降低进给 |
+| `里程计中断 … s`、`激光测墙中断 … s`（无法判断底盘是否停在保持点） | 测量中断超过 2 s | 用 `ros2 topic hz` 检查 `/wheel/odom` 与 `/scan`，关闭其他占用处理器的程序 |
 
 ---
 
@@ -983,4 +997,4 @@ GitHub Actions 的 `Docker` 工作流（`.github/workflows/docker.yml`）在 `sr
 | 可切高度 | 离地约 0.27–0.80 m |
 | 刀尖前伸 | 伸缩轴完全缩回时离底盘中心 0.676 m，完全伸出时 0.741 m |
 | 传感器 | 2D 激光雷达、前视 RGB 相机（安装在升降滑台上） |
-| 定位标记 | room3 南墙（y = −3.925 m）上的 AprilTag tag36h11 ID 0–5，黑框 0.10 m，中心离地 0.70 m：参考标记 ID 0 在 x = 8.42 m，ID 5、1、2、3、4 在沿墙 u = −0.3、0.3、0.6、0.9、1.2 m（面向墙面向右为正，即 x 减小方向）；默认地图使用 ID 0、2、4。第一版使用的 5 cm 黄色色块（x = 8.42 m，中心离地 0.60 m）保留作对比 |
+| 定位标记 | room3 南墙（y = −3.925 m）上的 AprilTag tag36h11 ID 0–8，黑框 0.10 m，中心离地 0.70 m：参考标记 ID 0 在 x = 8.42 m，ID 6、5、1、2、3、4、7、8 在沿墙 u = −0.6、−0.3、0.3、0.6、0.9、1.2、1.8、2.4 m（面向墙面向右为正，即 x 减小方向）；默认地图使用 ID 0、2、4。第一版使用的 5 cm 黄色色块（x = 8.42 m，中心离地 0.60 m）保留作对比 |

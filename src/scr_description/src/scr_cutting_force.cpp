@@ -19,7 +19,7 @@
 //                   0 = 未知）：刀片的转向在一刀之内不变，切向力与力偶的方向由转向决定，
 //                   不随底盘摆动引起的瞬时进给反向而变号（见 feedState）。没有收到该话题或
 //                   <fixed_rotation>false</fixed_rotation> 时受力整体随瞬时进给方向变号：下刀
-//                   时名义进给为零，底盘的小幅摆动会因此被切削力持续激励（10–15 Hz 的抖动）；
+//                   时名义进给为零，底盘的小幅摆动会因此被切削力持续激励（11–15 Hz 的抖动）；
 //   切深            <engagement>topic</engagement>：话题 cutting_force/engagement
 //                   （std_msgs/Float64，米，0 = 未切入；超过 engagement_timeout 没有新消息
 //                   则视为 0，timeout = 0 表示一直保持）；

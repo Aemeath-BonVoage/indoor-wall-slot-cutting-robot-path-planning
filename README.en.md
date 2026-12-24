@@ -1,15 +1,89 @@
-# Indoor Wall Slot-Cutting Robot
+# Indoor Wall Slot-Cutting Robot: a Simulation Study
 
-English | [简体中文](README.md)
+English | [简体中文](README.md) · [two-page summary (PDF)](docs/report/summary_en.pdf) · [technical overview](docs/OVERVIEW.en.md)
 
 [![CI](https://github.com/Aemeath-BonVoage/indoor-wall-slot-cutting-robot-path-planning/actions/workflows/ci.yml/badge.svg)](https://github.com/Aemeath-BonVoage/indoor-wall-slot-cutting-robot-path-planning/actions/workflows/ci.yml)
 
-**A ROS 2 simulation of an indoor wall slot-cutting robot (SCR)**: a mecanum omnidirectional base carrying a Cartesian 4-DoF arm. The system covers SLAM mapping, Nav2 navigation (Smac + MPPI), fine alignment with an AprilTag + LiDAR EKF, slot planning under construction slotting rules with task-level station optimisation, and multi-station cutting sequenced by a behaviour tree with the base held in place at each station.
+A simulation (ROS 2, Gazebo) of a mobile robot that cuts slots for electrical conduits into masonry walls. The base has mecanum wheels and can drive sideways. The arm has three linear axes and a blade that turns between horizontal and vertical cuts. It reaches only 12 cm along the wall, so the robot moves sideways through a row of parked positions, called stations, and cuts a piece of the slots from each.
 
-> The detailed reports are written in Chinese. English readers can start from the [technical overview](docs/OVERVIEW.en.md), the [abstract of the technical report](docs/report/abstract_en.md) and the [figure gallery](docs/FIGURES.md), whose figures carry English labels and which ends with an English–Chinese glossary.
+Three things make this hard. In front of a flat wall a laser scanner tells how far away the wall is, but not where along it the robot stands. The cutting force pushes the light base away. And every slot must obey building rules.
 
-<p align="center"><img src="docs/experiments/demo/slot_demo.gif" width="800" alt="Multi-station slot-cutting demo"></p>
-<p align="center"><sub>A complete multi-station slot-cutting run (dry cut) in Gazebo: Nav2 navigation to the wall → AprilTag + LiDAR fine alignment → 11 stations, each with a strafe, a station hold and a cut. The lower panel is the wall elevation: planned slots (white) and the Gazebo ground-truth tool-tip path (orange). <a href="docs/experiments/demo/slot_demo.mp4">MP4</a> · <a href="docs/experiments/demo/README.md">how it was recorded</a> (Chinese)</sub></p>
+**All results come from Gazebo simulation and offline computation; there is no hardware. The blade never enters the wall: its tip follows the slot 10 mm in front of it (a “dry cut”). Where a cutting force is applied, a model computes it and it acts on the base.**
+
+<p align="center"><img src="docs/experiments/demo/slot_demo.gif" width="800" alt="Multi-station slot cutting in Gazebo"></p>
+<p align="center"><sub>One complete dry cut: navigate to the wall, align with the tag, then move sideways, hold and cut at 11 stations. Shown at 4–20 times real speed. The lower panel is the wall seen from the front, with the planned slots in white and the true tool-tip path in orange. The tags in this recording hang within reach of the arm, and the upper slot runs across two of them, which a real cut would destroy; later runs hang the tags at 0.95 m, out of the arm's reach. Recorded before the disturbance observer and the estimated tag positions became the default. <a href="docs/experiments/demo/slot_demo.mp4">MP4</a></sub></p>
+
+## Main work
+
+The building blocks (Kalman filter, disturbance observer, A\* search, dynamic programming) are known methods, and the [overview](docs/OVERVIEW.en.md#related-work) lists precedents for each part. This project combines them for slot cutting, implements the result and tests it.
+
+1. **Knowing where the base is along a flat wall.** An extended Kalman filter combines AprilTags (printed square markers on the wall), a 2D laser scanner and wheel odometry. During the work it also estimates where the tags really are and by how much the odometry misjudges sideways motion, so only the reference tag, which defines the origin, has to be placed accurately. With three tags 0.6 m apart and 5 mm off their recorded positions, the tool-tip error is 5.3–5.6 mm if the record is trusted (2 runs) and 0.6–1.1 mm if the positions are estimated (4 runs). ([overview](docs/OVERVIEW.en.md#4-multi-station-execution-and-along-wall-accuracy))
+2. **Planning slot routes and stations together, and saying how good the plan is.** Slotting rules (the Chinese codes GB 50203 and GB 50303 plus trade practice) are hard constraints. The execution time is predicted by a model calibrated in Gazebo, and every wall gets a lower bound on it; when no plan is found, the planner tries to prove that none exists. In an offline study of 400 random walls, 320 have a plan that keeps the rules, 25 are proven to have none within the height the arm can reach, and 55 are undecided (the box from which each new socket is wired was chosen at random; with the nearest box 365 have a plan). The proofs assume slots on the planner's 1 cm grid; 24 of the 25 also hold for any slot position. ([overview](docs/OVERVIEW.en.md#3-task-level-joint-planning-with-lower-bound-certificates))
+3. **Holding still against the cutting force, and finding what limits the feed.** The modelled force (about 16 N along the wall in brick at 5.5 mm/s) turns the simulated base by about 6° if only a proportional controller holds it, which moves the tool tip about 8 cm along the slot. A disturbance observer with feedforward keeps the peak deviation during the cut to 4.3–5.5 mm. The force in turn depends on the motion of the base, which closes a second loop; in a linear model it lowers the phase margin from 52° with the blade outside the wall to 29° in the cut. By a static estimate (assumed friction coefficient 0.3, safety factor 1.5, 67 % of the spindle power), wheel–floor friction and not spindle power limits the feed of horizontal slots in brick; above a coefficient of about 0.47 it is the spindle. This sets the [next direction](docs/ROADMAP.md) (in Chinese). ([overview](docs/OVERVIEW.en.md#8-cutting-force-in-gazebo-and-a-force-limited-feed))
+4. **Writing down predictions before the runs, and checking the simulator and the software when they fail.** The whole-wall runs under cutting force and on six new wall tasks were predicted beforehand. On the new tasks the stations took 2.3–4.8 % longer than predicted, which misses the criterion of ±2 %, mainly because the software had changed since the time model was calibrated; after recalibration the 6 runs that were not used for it (the same six tasks with other random seeds for the wheel slip) differ by −1.1 to +2.0 %, 5 of them within ±2 %. The largest error of the along-wall position estimate in every run stayed within its predicted range, but the ranges are wide (a factor of 4 to 10), so this only means that the error model was not refuted. The search for discrepancies also uncovered faults that were then fixed: the base turned at only 18–37 % of the commanded rate (an early measurement; raw data not kept); on a busy computer, sensor data were processed more than 1 s late; and two rules in the force plugin were unphysical, which shook the base during the plunge and looked like a loss of hold. The whole-wall runs under load were repeated after that fix. ([simulation](docs/OVERVIEW.en.md#6-simulation-fidelity), [execution](docs/OVERVIEW.en.md#10-execution-layer-issues-and-tag-map-estimation))
+
+<p align="center"><img src="docs/report/fig_front.png" width="900" alt="Along-wall accuracy, tool-tip deviation under cutting force, error on new wall tasks against the distance to a tag"></p>
+<p align="center"><sub>(a) Largest tool-tip error along the wall over the 11 stations of each run (dry cut; bars are medians; open circles in the last column: tags 5 mm off their recorded positions). (b) Peak tool-tip deviation in horizontal cuts under the modelled cutting force (brick, 5.5 mm/s), one point per cut; bars and numbers are medians over the cuts, while the text and the table give the largest cut. (c) Tool-tip error along the wall at every station of the six new wall tasks against the distance to the nearest tag; the dotted line is the 3 mm tolerance.</sub></p>
+
+## Results
+
+| Question | Compared with | Result | Runs and source |
+|---|---|---|---|
+| Parking error in front of the tag (mean ± standard deviation) | 4.2 ± 0.9 mm (first version, which reports arrival below 1 cm; 3.0 mm one second later; error-free odometry) | 0.53 ± 0.21 mm under the same conditions; with odometry errors 1.14 ± 0.75 mm in separate trials and 1.66 ± 0.75 mm at the start of whole-wall runs (largest 3.7 mm) | 8 + 8 trials from the same starts, 24, 120 (only 3 random seeds for the wheel slip); Gazebo |
+| Tool-tip error along the wall, worst of 11 stations | 24.6 mm, 71 % of the line cut (one tag, odometry between stations; most of it is the sideways error, assumed to be a constant 3 %: estimating that scale online already brings one tag to 1.6–1.7 mm, 2 runs) | 0.8 mm, whole line cut (three tags 0.6 m apart; tag positions and sideways odometry scale estimated online) | medians of 4 + 4 runs on the example wall (two slip seeds, two runs each); Gazebo, dry cut |
+| Tool-tip error along the wall, worst over all stations of six new wall tasks | 8.6 mm, 22–100 % of the line cut (three tags; at most 1.4 mm at stations with a tag in view on arrival) | 2.2 mm, whole line cut (six tags 0.6 m apart, hung at 0.95 m, out of the arm's reach; 6.5 mm with three tags on the same tasks and seeds) | 12 and 6 runs; Gazebo, dry cut |
+| Peak tool-tip deviation in horizontal slots under the modelled cutting force (brick, 5.5 mm/s): during the cut; within 3 s after it | proportional hold 79 mm; 69 mm (53 % of the line cut). PID 8.6–12.7 mm; 19.0–23.3 mm, whole line cut | observer with feedforward 4.3–5.5 mm; 6.1–8.8 mm (13.6–13.8 mm after the cut when the force acts at the blade), whole line cut. Without feedforward 6.2–6.4 mm; 9.8–19.2 mm | 1 run with proportional hold, 2 with each of the others; Gazebo |
+| Walls for which the planner returns a route that breaks a slotting rule | 27 of 140 (first version, which only avoids obstacles); 106 if the trade practice “no horizontal run over 50 cm” is counted | 0 of 140 (133 compliant routes, 7 walls reported as having none) | random walls whose slots start more than 1.5 m above the floor, beyond this arm's reach (tests the rules only); offline |
+| Plans proven to be the fastest under the time model, on the planner's 1 cm grid | – | 137 of the 201 non-load-bearing walls that have a plan | 400 random walls; offline |
+| Predicted time saved by choosing routes and stations together | rule-based slot routes first, then the fewest stations that cover them (formulation of Nguyen et al. 2023, re-implemented here) | 1.8 % in a dry cut (3.4 s per wall); 3.5 % at 5.5 mm/s (35 s) | 154 random non-load-bearing walls; offline |
+| Measured minus predicted station time on the six new wall tasks | criterion fixed before the runs: within ±2 % | +2.3 to +4.8 %, not met; after recalibration −1.1 to +2.0 % on the 6 runs not used for it (the same tasks with other slip seeds; 5 within ±2 %) | 2 runs per task; Gazebo |
+
+Except in the row on time saved, the comparisons are earlier versions of this project or simpler settings. The savings are model predictions, and a plan with the fewest stations was never executed; only the saving over rule-based routes on the example wall was measured: 3.2 % in a dry cut (2.4 % predicted), 4.3 % under cutting force (runs before the force rule was corrected), and 7.3 % with the earlier point-to-point arm motion (6.6 % predicted). The error of the time model grows mainly with the number of stations, which is the same for both methods on all 154 walls (on 151 at 5.5 mm/s), so it hardly affects the saving: with the recalibrated model the saving of 1.8 % in a dry cut becomes 1.7 %. The “new wall tasks” are randomly generated slot layouts, all executed at the same flat simulated wall; doors, columns and beams exist only in the planner. “Line cut” is the share of the planned slot line that the tool tip passes within 3 mm (a threshold chosen for this project: a 35 mm slot leaves 7.5 mm on each side of a 20 mm conduit). Station time covers moving between stations, settling and cutting, without navigation and the first alignment. The example wall (two slots, 2.76 m) takes 160 s in a dry cut (163 s in each of two runs with the current software) and about 980 s at 5.5 mm/s; no comparison with manual work was made.
+
+Arm trajectories, navigation controllers, localisation fusion, visual-servoing methods and room-level planning are covered in the [technical overview](docs/OVERVIEW.en.md).
+
+## Limitations
+
+- **No hardware.** No wall has been cut and no force measured.
+- **A simplified base.** The simulated base is moved by a force and has no static friction at the wheels. A real robot should lock its wheels before cutting: in an offline model locked wheels hold better than each of the feedback controllers tried here if they are stiff enough (assumed stiffness of at least about 3×10⁴ N/m per wheel); at 1×10⁴ N/m the peaks per cut equal those of the observer with feedforward ([comparison](docs/experiments/cutting_force/README.md#142-锁住轮子), in Chinese). Feedback is needed when the drive has no brake or the base moves while cutting.
+- **Slip that wheel odometry does not see.** In another offline model the wheels also stand still, but the contact has no static friction and creeps under any force: the tool tip drifts by 75 mm (at 5 mm/s) and 102 mm (at 2 mm/s) on average within one 60 mm cut; whether locked wheels creep like this on a real floor has to be measured first. One whole-wall run under cutting force was tried in Gazebo on a base driven by such a wheel–floor contact: the laser check found it slipping in the first plunge and stopped the cut, stopped it again on the retry, and none of the 11 stations was finished.
+- **Assumed forces and odometry errors.** How hard the brick is to cut and the direction of the force were not measured; a real force twice as large would not be surprising, yet in the linear model the hold in the cut is already close to its stability limit if the brick is 50 % harder than assumed ([section 12.5](docs/experiments/cutting_force/README.md#125-限幅时的稳定性), in Chinese). The feedforward is 70 % of the force from the same model that produces it. The peak deviations count the motion of the base, not the error of the arm: in 3 runs with the force applied at the blade, the tip went up to 4.6 mm too deep at the end of the plunge.
+- **Low slots only.** The arm reaches from 0.27 to 0.80 m above the floor: sockets, but not switches or boxes near the ceiling.
+- **Not yet considered in planning.** The blade is treated as a point: at every corner the cut in the surface runs about 6 cm further, so a horizontal run of 48 cm is about 61 cm long at the wall face and exceeds the 50 cm limit. On 104 of the 320 walls with a plan at least one station must stand closer than 0.45 m to the end of the wall, where the base does not fit into an inner corner. The number of bends is not limited: non-load-bearing walls with one slot have 3.1 on average and up to 7, and many bends need pull boxes.
+- **Partly assumed rules.** Horizontal slots in non-load-bearing walls are taken as approved by the building's designer, whose consent the code requires for every wall. Some of the clearances to boxes, openings and beams are borrowed from other clauses or assumed.
+- **Ideal perception.** The camera has no lens distortion, motion blur or exposure changes, the tags are flat and the wall is a perfect plane. With 5 px of noise on the tag corners and 5 cm on the laser ranges the parking error is 3.2 ± 2.0 mm, close to the first version; a 1° camera mounting error adds about 10 mm unless it is measured once at a known position and subtracted (both with error-free odometry). With odometry errors the filter is overconfident: its heading error is about three times the standard deviation it reports.
+- **Cutting only.** The force model assumes two blades that cut the two edges of a slot 35 mm deep and 35 mm wide. Breaking out the brick between them, dust, vibration and cables hidden in the wall are not covered.
+- **Given wall geometry.** Sockets, openings and the wall itself come from a task file. The robot needs tags on the wall to know where it is along it.
+- **Small samples, no success rate.** Most conditions have 2 to 10 Gazebo runs, a few only one, and most whole-wall runs use the same example wall and two or three random seeds. Accuracy and times count only runs that finished; the experiment reports list the discarded ones.
+
+## Built here and reused
+
+| Built in this repository | Used from others |
+|---|---|
+| C++ slot planner, joint route and station planner, lower bound, infeasibility proof | – |
+| Wall EKF with tag map and sideways odometry scale, parking controller, disturbance-observer hold, cutting-force model | OpenCV (AprilTag detection, PnP), `robot_localization` for navigation odometry |
+| Mecanum controller and simulated base hardware with an encoder error model | ros2_control, `joint_trajectory_controller`, `gazebo_ros2_control` |
+| Behaviour trees, skill action servers | BehaviorTree.CPP v3, Nav2 (AMCL, Smac 2D, MPPI), SLAM Toolbox |
+| Gazebo plugins for the base drive force and the cutting force, experiment scripts | Gazebo Classic 11, ROS 2 Humble, NumPy, Matplotlib |
+
+## Architecture
+
+<p align="center"><img src="docs/report/fig_pipeline.png" width="900" alt="From a wall task to the executed cuts"></p>
+
+An offline planner reads the wall task (boxes, openings, load-bearing or not) and writes slots, stations and the arm points of each station. A behaviour tree then calls Nav2 and the skill actions. Nav2 brings the base to the wall; fine alignment parks it in front of the reference tag, whose estimated position becomes the origin of the wall coordinates. At each station the base moves sideways and holds, the arm path is shifted by the measured parking error, and the slot piece is cut. Walls in the simulation are rigid, so the tool tip stops 10 mm in front of them (dry cut).
+
+| Package | Contents |
+|---|---|
+| [`scr_bringup`](src/scr_bringup/README.md) | One launch file for simulation, Nav2 and the task layer, with headless and accelerated modes |
+| [`scr_description`](src/scr_description/README.md) | URDF, Gazebo worlds, controller configuration, planar-motion and cutting-force plugins |
+| [`scr_navigation`](src/scr_navigation/README.md) | SLAM Toolbox and Nav2 configuration, maps |
+| [`scr_arm_controller`](src/scr_arm_controller/README.md) | Wall EKF, fine alignment, station hold, arm trajectories, skill action servers |
+| [`scr_task`](src/scr_task/README.md) | BehaviorTree.CPP task executor for multi-station and single-station tasks |
+| [`scr_interfaces`](src/scr_interfaces/README.md) | Action and message definitions |
+| [`scr_base_control`](src/scr_base_control/README.md) | ros2_control mecanum controller, encoder error model, simulated hardware interface |
+| [`scr_planner`](src/scr_planner/README.md) | C++ slot planner, slotting rules, joint planning of routes and stations, room-level planning, execution recorder |
+| [`scr_viz`](src/scr_viz/README.md) | Slot visualisation in RViz, wall fixtures in Gazebo, demo recording |
+| [`path_planning`](src/path_planning/README.md) | First-version planner (Python prototype) |
 
 <table>
 <tr>
@@ -22,108 +96,6 @@ English | [简体中文](README.md)
 </tr>
 </table>
 
-## Key results
-
-All numbers come from Gazebo simulation (simulation configuration v2, evaluated against ground truth) or from offline experiments; each report states how its statistics were computed. Times are **station time**: the sum over stations of strafing, settling, residual measurement and cutting, excluding navigation and the first alignment; **total task time** includes navigation and alignment. The linked reports are in Chinese.
-
-| Topic | Result | Report |
-|---|---|---|
-| Fine alignment | AprilTag + LiDAR EKF + saturated control law: alignment error 4.2 → 0.53 ± 0.21 mm (n = 8, paired); it stays at 0.5–0.8 mm under cool light, intermittent occlusion and odometry drift; a taught zero offset reduces the effect of a 1° camera mounting error from about 10 mm to 1.0 mm; Lyapunov and sampled-data stability analyses are given | [Design and analysis](docs/experiments/fine_alignment/README.md), [comparison experiments](docs/experiments/alignment_robustness/README.md) |
-| Slot planning | A direction-aware enhanced A\* in C++ treats the slotting rules as hard constraints and remains optimal; it outputs no violating route on 140 random walls, where the first-version planner violates the rules on 106 | [Planning and rules](docs/experiments/cpp_planner/README.md) |
-| Multi-station execution | Two slots and 11 stations completed in every run. After the fine-alignment upgrade, with the estimated marker position as the wall origin, the constant lateral offset of each run on the same 11-station plan fell from +0.65 / +1.26 mm to −0.18 / +0.24 mm, the maximum tool-tip path error was 0.9 mm and the station time fell from 250 s to 233 s (point-to-point arm motion). When the encoder model was given slip and noise, the along-wall error grew with distance from the marker to 25 mm; with AprilTags placed every 0.6 m and the lateral odometry scale estimated online in the EKF, the maximum along-wall error fell from 24.7 mm to 1.5 mm (total task time 272 s → 295 s) | [Multi-station execution](docs/experiments/slot_execution/README.md), [along-wall accuracy](docs/experiments/along_wall_accuracy/README.md) |
-| Station optimisation | DP partition + optimal sweep order: station time in Gazebo 283 s → 250 s (−11.8 %) | [Multi-station execution](docs/experiments/slot_execution/README.md) |
-| Task-level joint planning | Slot routes and stations optimised together: on 400 random residential walls it is never slower than planning the two in sequence, and on partition walls it saves a further 3.5 % of predicted execution time (95 % CI [3.0, 3.9] %, Wilcoxon p < 1e-10, point-to-point time model `align_v3`); lower-bound certificates prove 92 % of the walls optimal. **Confirmed in Gazebo**: the example task takes 228 s with the joint plan and 246 s with rule-based routes, a saving of 7.3 % (6.6 % predicted; held-out error of the time model ≤ 0.7 %). These figures are for point-to-point arm motion; with continuous arm trajectories an extra segment costs 2.0 s instead of 8.1 s, the saving on partition walls shrinks to 1.2 % (95 % CI [1.0, 1.3] %), and the example task takes 160 s against 165 s | [Joint planning](docs/experiments/task_planning/README.md), [Gazebo validation](docs/experiments/plan_validation/README.md) |
-| Continuous arm trajectories | The arm points of a station are executed as one trajectory: cutting segments run at the feed rate, non-cutting moves at per-axis limits, each with an S-curve profile and an exact stop at every corner. In Gazebo the 11 stations take 160 s instead of 228 s (−30 %), non-cutting arm motion falls from 122 s to 37 s and the mean tool-tip path error is unchanged (0.18–0.20 mm); the time model gains a cut-length term (`traj_v1`, held-out error ≤ 1.0 s) | [Continuous arm trajectories](docs/experiments/arm_trajectory/README.md) |
-| Cutting force and station hold | A cutting-force model based on specific cutting energy gives the wrench on the base, and a whole wall was executed in Gazebo with that force applied (brick, 11 stations). The existing proportional hold fails: the tool tip is pushed 81–85 mm along horizontal cuts and only 40 % of the slot length is covered. A disturbance observer holds 8.3–9.0 mm, and 5.0–6.2 mm with 70 % feedforward (1.2 mm RMS, n = 4) at 100 % coverage; this is about twice the offline prediction and short of 1 mm. Step responses of the plant model agree with Gazebo within 6 % in 12 of 14 tests. The feed limit is set by wheel–floor friction, not spindle power: 5.5 mm/s in brick (μ = 0.3, safety factor 1.5). Most force values are assumptions | [Cutting force and hold](docs/experiments/cutting_force/README.md) |
-| Planning gain under a force-limited feed | The time model was recalibrated at 5.5 mm/s (`cut_brick_v1`, held-out error ≤ 0.7 %): the 11 stations of the example wall take 978.5 s instead of 160 s for the dry cut, and an arm point costs 5.1 s instead of 0.5 s. On 400 random walls the predicted saving of joint planning on partition walls is 22.6 s (2.3 %, 95 % CI [2.0, 2.6] %), against 2.3 s (1.2 %) under the dry-cut model; the relative gain of merging stations falls from 10 % to 3.3 % | [Cutting force and hold, section 11](docs/experiments/cutting_force/README.md#11-进给速度的依据与规划收益) |
-| Room-level planning and alternatives (offline) | On the 106 walls where joint planning finds no plan, the conflict always lies in one pair of slots. Without relaxing any slotting rule, changing the task (another feed point, or routing through the floor) gives a compliant plan on 102 of them, with no violation found by an independent checker. The visiting order and sweep direction over several walls are solved exactly by dynamic programming over subsets: on 200 random rooms it is 1.4 % faster than a fixed order (95 % CI [1.3, 1.6] %), and work on the walls accounts for 81 % of predicted time, so the order leaves little to gain. Not executed in Gazebo | [Room-level planning](docs/experiments/room_planning/README.md) |
-| Execution-layer issues | Occasional 10–15 s stall before arrival: the behaviour tree waits 20 ms of simulation time for a goal acknowledgement while `/clock` advances in 0.1 s steps, so an acknowledgement was wrongly timed out and recovery started (5 of 198 navigations in the logs); the timeout is now 1000 ms. EKF bias at slow motion: the odometry twist was the instantaneous velocity of the publishing cycle; publishing the mean since the last message reduced the EKF-minus-wheel pose difference from −2.5 … +6.5 mm to within 0.02 mm. The ~2.7 s pause while cutting was traced to late action responses (tied to the DDS heartbeat period) and is not fixed; the Nav2 start-up failure did not recur in 30 cold starts. Disturbance-observer hold on the dry-cut task (4 paired runs): +0.3 % time, maximum path error −0.45 mm; it is now the default hold and falls back to proportional control when the odometry period departs from the design value | [Execution-layer issues](docs/experiments/execution_issues/README.md) |
-| Online marker-map estimation | Marker positions along the wall become states of the wall EKF, estimated together with the base position and the strafe scale. In Gazebo, with recorded marker positions wrong by ±3 / ±5 mm, the maximum along-wall error over 11 stations returns from 5.8–6.1 mm (map used as given) to 0.9–2.0 mm (8 runs), the same level as with a correct map; the offline prediction was 1.1 mm and the mean of 10 runs is 1.35 mm. With two markers never in view together and no strafe-scale estimation the map error is 12–16 mm, the failure the offline analysis predicted. Two defects were fixed during validation. It is now the default and takes effect only together with strafe-scale estimation | [Marker-map estimation](docs/experiments/tag_map_estimation/README.md) |
-| System layer | Tasks are sequenced by BehaviorTree.CPP over 6 skill actions (with retries and re-alignment); Nav2 uses Smac 2D + MPPI: 18 / 18 goals reached (NavFn + DWB: 15 / 18), minimum clearance 183 mm (5 mm), controller CPU 9.7 % (45.5 %); the base runs under ros2_control | [System-layer modernisation](docs/experiments/system_modernization/README.md) |
-| Localisation fusion | Encoder error model + gyro + robot_localization EKF: odometry drift over a 129 m route 1.4–1.6 % → 0.14–0.26 % | [System-layer modernisation](docs/experiments/system_modernization/README.md#44-定位漂移) |
-| Simulation fidelity | The two-layer root cause of distorted base rotation was found and fixed; the ratio of actual to commanded yaw rate went from 18–37 % to 0.99–1.01 | [Project evolution](docs/EVOLUTION.md#4-仿真保真度底盘漂移与旋转失真) |
-| Method comparison | About 12,500 offline trials: pure IBVS is almost unobservable in yaw for this configuration (Jacobian condition number 314), so PBVS is kept | [Visual-servoing comparison](docs/experiments/ibvs_vs_pbvs/README.md) |
-
-The [technical overview](docs/OVERVIEW.en.md) explains the problem, method and lessons behind each row in English.
-
-## Architecture
-
-```mermaid
-flowchart TB
-    task["Wall task YAML"] --> planner["plan_wall_slots (scr_planner)<br/>C++ enhanced A* + joint slot / station planning"]
-    planner --> plan["Plan YAML<br/>slots / stations / arm points"]
-    plan --> exe
-    plan --> viz["plan_viz (scr_viz)<br/>slot scene and tool-tip path in RViz"]
-
-    subgraph tasklayer["Task layer"]
-        exe["task_executor (scr_task)<br/>BehaviorTree.CPP: multi-station / single-station tasks"]
-        skills["Skill actions (scr_arm_controller)<br/>fine alignment · move to station · cut · station hold"]
-        exe -- "skill actions" --> skills
-    end
-
-    exe -- "NavigateToPose" --> nav2["Nav2<br/>AMCL + Smac 2D + MPPI (Omni)<br/>(scr_navigation)"]
-
-    subgraph ctrl["ros2_control"]
-        base["Mecanum base controller<br/>(scr_base_control)"]
-        arm["Arm trajectory controller"]
-    end
-
-    nav2 -- "/cmd_vel" --> base
-    skills -- "/cmd_vel" --> base
-    skills -- "FollowJointTrajectory" --> arm
-    base -. "/wheel/odom" .-> ekf["robot_localization EKF<br/>wheel odometry + gyro"]
-    ekf -. "/odom" .-> nav2
-    base -. "/wheel/odom (local loops)" .-> skills
-
-    subgraph sim["Gazebo simulation (scr_description)"]
-        plant["Base plant / arm position_pid"]
-        sensors["LiDAR / front camera / IMU"]
-    end
-    base --> plant
-    arm --> plant
-    sensors -. "/scan, images" .-> skills
-    sensors -. "/imu" .-> ekf
-    sensors -. "/scan" .-> nav2
-```
-
-Solid lines are commands and data; dashed lines are sensor feedback.
-
-Single-station tasks and multi-station slot cutting are both actions of the behaviour-tree executor, whose tree nodes call Nav2 and the skill actions. Nav2 brings the base to the wall. An EKF fuses AprilTag detections with a LiDAR wall fit, and a saturated control law parks the base in front of the marker; the marker position estimated by the EKF becomes the origin of the wall coordinates. The robot then visits the stations one by one: it strafes, holds the base, corrects the arm points by the residual error measured by the sensors, and cuts. Gazebo walls are rigid bodies, so the simulation uses a dry cut: the tool tip stops at a fixed gap in front of the wall and only the path is verified.
-
-| Package | Contents |
-|---|---|
-| [`scr_bringup`](src/scr_bringup/README.md) | One launch file for simulation + Nav2 + RViz, with headless and accelerated modes |
-| [`scr_description`](src/scr_description/README.md) | URDF, Gazebo worlds, controller configuration, omnidirectional base kinematics node, force-based planar motion plugin `scr_planar_move` |
-| [`scr_navigation`](src/scr_navigation/README.md) | SLAM Toolbox and Nav2 configuration, maps, navigation goal scripts |
-| [`scr_arm_controller`](src/scr_arm_controller/README.md) | Arm kinematics, fine alignment (AprilTag + LiDAR EKF), station hold, skill action server, alignment experiment tools |
-| [`scr_task`](src/scr_task/README.md) | BehaviorTree.CPP task executor: behaviour trees for multi-station and single-station tasks |
-| [`scr_interfaces`](src/scr_interfaces/README.md) | Action and message definitions for tasks and skills |
-| [`scr_base_control`](src/scr_base_control/README.md) | ros2_control mecanum base controller, encoder error model, simulated hardware interface for Gazebo |
-| [`scr_planner`](src/scr_planner/README.md) | C++ slot planner, slotting rules, station partition and order optimisation, execution recorder |
-| [`scr_viz`](src/scr_viz/README.md) | Slot visualisation in RViz, wall fixtures in Gazebo, demo recording |
-| [`path_planning`](src/path_planning/README.md) | First-version planner (Python prototype): standard / improved / enhanced A\* comparison |
-
-The package READMEs are in Chinese.
-
-<table>
-<tr>
-<td><img src="docs/images/rviz_map.png" alt="Navigation in RViz"></td>
-<td><img src="docs/images/costmap.png" alt="Costmap"></td>
-</tr>
-<tr>
-<td align="center">Map and navigation in RViz</td>
-<td align="center">Nav2 layered costmap</td>
-</tr>
-<tr>
-<td><img src="docs/images/arm_closeup.png" alt="Arm"></td>
-<td><img src="docs/images/camera_view.png" alt="Camera view"></td>
-</tr>
-<tr>
-<td align="center">Cartesian arm</td>
-<td align="center">Front camera view</td>
-</tr>
-</table>
-
 ## Quick start
 
 Requirements: Ubuntu 22.04, ROS 2 Humble, Gazebo 11.
@@ -131,7 +103,7 @@ Requirements: Ubuntu 22.04, ROS 2 Humble, Gazebo 11.
 ```bash
 git clone https://github.com/Aemeath-BonVoage/indoor-wall-slot-cutting-robot-path-planning.git ~/colcon_ws
 cd ~/colcon_ws
-rosdep install --from-paths src --ignore-src -r -y
+rosdep install --from-paths src --ignore-src -y
 colcon build --symlink-install
 source install/setup.bash
 ```
@@ -143,18 +115,20 @@ ros2 launch scr_bringup sim_nav.launch.py                         # with the Gaz
 ros2 launch scr_bringup sim_nav.launch.py gui:=false rviz:=false  # headless
 ```
 
-Single-station task (navigate → fine alignment → scan → cut):
+On a machine without a display the camera cannot render; put `xvfb-run -a` in front of the command.
+
+Multi-station slot cutting (offline planning, then a dry cut station by station) and visualisation:
+
+```bash
+python3 src/scr_planner/scripts/plan_wall_slots.py src/scr_planner/config/wall_task_room3_south.yaml /tmp/plan.yaml --routes=joint
+ros2 run scr_arm_controller navigation_cutting_task /tmp/plan.yaml --dry-run-gap=0.01
+ros2 launch scr_viz plan_viz.launch.py plan_file:=/tmp/plan.yaml use_sim_time:=true
+```
+
+Single-station task (navigate, align, scan, cut):
 
 ```bash
 ros2 run scr_arm_controller navigation_cutting_task task_at_target.yaml
-```
-
-Multi-station slot cutting (offline planning → station-by-station execution, dry cut) and visualisation:
-
-```bash
-python3 src/scr_planner/scripts/plan_wall_slots.py src/scr_planner/config/wall_task_room3_south.yaml /tmp/plan.yaml
-ros2 run scr_arm_controller navigation_cutting_task /tmp/plan.yaml --dry-run-gap=0.01
-ros2 launch scr_viz plan_viz.launch.py plan_file:=/tmp/plan.yaml use_sim_time:=true
 ```
 
 Tests:
@@ -163,7 +137,13 @@ Tests:
 colcon test && colcon test-result --verbose
 ```
 
-With Docker instead of a local ROS 2 installation (the image contains the built workspace; the headless service starts the simulation, Nav2 and the task layer):
+The main numbers on this page are recomputed from the data files and compared, and links and anchors are checked too (Python standard library only; `--numbers` lists the source file of each number):
+
+```bash
+python3 docs/check_docs.py --numbers
+```
+
+With Docker instead of a local ROS 2 installation (the image contains the built workspace, and the entry point starts a virtual display):
 
 ```bash
 docker compose -f docker/docker-compose.yml build
@@ -171,39 +151,22 @@ docker compose -f docker/docker-compose.yml up -d sim
 docker compose -f docker/docker-compose.yml exec sim bash   # then run the task commands above
 ```
 
-Mapping, navigation, task file formats, visualisation, Docker usage and troubleshooting are covered in the [user guide](docs/USER_GUIDE.md) (Chinese; Docker is section 11).
+The [user guide](docs/USER_GUIDE.md) (Chinese) covers mapping, navigation, task files, visualisation, Docker and troubleshooting.
 
 ## Documentation
 
-In English:
+The detailed reports are written in Chinese. In English:
 
-- [Technical overview](docs/OVERVIEW.en.md): problem, method, key result and lessons for each part of the project
+- [Two-page summary](docs/report/summary_en.pdf)
+- [Technical overview](docs/OVERVIEW.en.md): problem, method, result and lessons for each part, related work, limitations
 - [Abstract of the technical report](docs/report/abstract_en.md)
-- [Figure gallery](docs/FIGURES.md): thumbnails of all data figures; the figures have English labels, the captions are in Chinese, and the page ends with an English–Chinese glossary
+- [Figure gallery](docs/FIGURES.md): all data figures carry English labels; the page ends with an English–Chinese glossary
 
-In Chinese:
+In Chinese: [technical report](docs/report/README.md) ([PDF](docs/report/report.pdf)), [project evolution](docs/EVOLUTION.md), [roadmap](docs/ROADMAP.md), and one report per experiment:
 
-- [Technical report](docs/report/README.md) ([PDF](docs/report/report.pdf)): the complete account of the system, methods and experiments
-- [Project evolution](docs/EVOLUTION.md): goals, problems found, diagnosis and improvements at each stage
-- [User guide](docs/USER_GUIDE.md): installation, launch, mapping, navigation, task execution, visualisation, Docker, troubleshooting
-- [Roadmap](docs/ROADMAP.md): work in progress and planned
-- Experiment reports:
-  - [Fine alignment, design and control analysis: AprilTag + LiDAR EKF](docs/experiments/fine_alignment/README.md)
-  - [Alignment robustness comparison](docs/experiments/alignment_robustness/README.md)
-  - [Wall slot planning: enhanced A\* in C++ and the slotting rules](docs/experiments/cpp_planner/README.md)
-  - [Multi-station execution and station order optimisation](docs/experiments/slot_execution/README.md)
-  - [System-layer modernisation: behaviour trees, Nav2 MPPI / Smac, localisation fusion, ros2_control](docs/experiments/system_modernization/README.md)
-  - [Along-wall accuracy over many stations: multi-marker map and online strafe-scale estimation](docs/experiments/along_wall_accuracy/README.md)
-  - [Online marker-map estimation: removing the dependence on marker placement accuracy](docs/experiments/tag_map_estimation/README.md)
-  - [Execution-layer issues: navigation stall, cutting pause, start-up failure, slow-motion EKF](docs/experiments/execution_issues/README.md)
-  - [Plan validation: time-model recalibration and Gazebo execution of the joint plan](docs/experiments/plan_validation/README.md)
-  - [Continuous arm trajectories: separate feed and rapid limits, cut-length term in the time model](docs/experiments/arm_trajectory/README.md)
-  - [Cutting-force disturbance and station hold: force model, platform feasibility, controller comparison, Gazebo validation, feed limit](docs/experiments/cutting_force/README.md)
-  - [Task-level joint planning: slot routes + stations](docs/experiments/task_planning/README.md)
-  - [Room-level planning and alternatives for walls without a compliant plan](docs/experiments/room_planning/README.md)
-  - [Visual-servoing comparison: PBVS / IBVS / 2.5D hybrid](docs/experiments/ibvs_vs_pbvs/README.md)
-  - [Visualisation and demo](docs/experiments/demo/README.md)
-  - [Simulator migration assessment: Gazebo Classic → modern Gazebo (desk study)](docs/experiments/gazebo_migration/README.md)
+- **Estimation and hold**: [fine alignment](docs/experiments/fine_alignment/README.md), [alignment robustness](docs/experiments/alignment_robustness/README.md), [visual-servoing comparison](docs/experiments/ibvs_vs_pbvs/README.md), [along-wall accuracy](docs/experiments/along_wall_accuracy/README.md), [tag-map estimation](docs/experiments/tag_map_estimation/README.md), [cutting force and station hold](docs/experiments/cutting_force/README.md)
+- **Planning**: [slot planner and slotting rules](docs/experiments/cpp_planner/README.md), [stations and their order](docs/experiments/slot_execution/README.md), [joint planning, bounds and infeasibility proofs](docs/experiments/task_planning/README.md), [plan validation in Gazebo](docs/experiments/plan_validation/README.md), [six new walls](docs/experiments/other_walls/README.md), [room-level planning](docs/experiments/room_planning/README.md)
+- **System and execution**: [behaviour trees, Nav2, localisation, ros2_control](docs/experiments/system_modernization/README.md), [arm trajectories](docs/experiments/arm_trajectory/README.md), [execution issues](docs/experiments/execution_issues/README.md), [simulator migration](docs/experiments/gazebo_migration/README.md), [demo recording](docs/experiments/demo/README.md)
 
 ## About
 

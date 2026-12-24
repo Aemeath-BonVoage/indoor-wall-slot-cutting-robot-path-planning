@@ -4,7 +4,7 @@
 
 ## 功能
 
-- **`OrientedAStar`（C++，不依赖 ROS）**：每一步走一整段横 / 竖直线，下一段必须转 90°，状态为 `(x, y, 上一段方向)`。目标函数为 Σ(轴向权重 + 代价权重 × 格代价) + `turn_penalty` × 弯数，在下列约束下可证最优：
+- **`OrientedAStar`（C++，不依赖 ROS）**：每一步走一整段横 / 竖直线，下一段必须转 90°，状态为 `(x, y, 上一段方向)`。目标函数为 Σ(轴向权重 + 代价权重 × 格代价) + `turn_penalty` × 弯数，在 1 cm 栅格上、下列约束下可证最优（允许槽线自交的意义下）：
   - 禁用某个方向（承重墙不得开横槽）；
   - 单段直线最大长度（非承重墙横槽 ≤ 50 cm）；
   - 弯曲半径 r：与弯相邻的直线段 ≥ r（两弯之间 ≥ 2r），且半径 r 的弯管圆弧不碰障碍。
@@ -12,7 +12,7 @@
 - **`python/wall_rules.py`**：开槽规范常量（逐条标注来源：国标 / 参照 / 行业 / 假设）、规则 → 栅格与搜索参数、独立的合规检查、随机墙面场景生成。
 - **`python/slot_plan.py`**：开槽任务规划。槽线限制在机械臂可切高度带内；按机械臂每站 12 cm 的可切宽度划分停靠站（每条槽单独贪心 / 合并后最小集合覆盖 / 合并动态规划；动态规划在“全部槽共用同一组窗口边界”的前提下精确）；访问顺序（逐条槽 / 一维最优扫掠）；每站的机械臂切割点（每刀只动一个轴，刀片 0° / 90°）；由 Gazebo 执行记录标定的时间模型，标定结果保存为命名预设 `TIME_MODELS`（见下文）。
 - **`python/task_plan.py`**：任务级联合规划。在分段 A\* 中加入按停靠站窗口划分的列代价，使拐点落在窗口边界上，搜索多个窗口偏移并保留规范代价最优的路线作候选，以预测执行时间为目标选择；多条槽互相阻挡时尝试其他规划顺序，仍无解时转入第二阶段（下一条）；时间下界证书；Lee 迷宫布线基线与独立的规范检查 `plan_violations`（单槽规范、高度带、槽间间距、他槽线盒、弯管圆弧对其他槽的净空、自交）。
-- **`python/multi_route.py`**：第二阶段。`negotiated_routes` 是协商式布线：全部槽同时存在，侵入彼此间距区按逐轮上涨的价格付费（PathFinder 的思路），墙面障碍与开槽规范始终是硬约束，结果通过独立检查后才返回；`RouteClasses` 证明某些墙不可能有合规方案（每条槽的合规走法按绕过对方端点的哪一侧分类，任何搭配都必然相交）；`solve` 把两者合起来，结论为 `solved` / `infeasible` / `unknown`。
+- **`python/multi_route.py`**：第二阶段。`negotiated_routes` 是协商式布线：全部槽同时存在，侵入彼此间距区按逐轮上涨的价格付费（PathFinder 的思路），墙面障碍与开槽规范始终是硬约束，结果通过独立检查后才返回；`RouteClasses` 证明某些墙在 1 cm 栅格上不可能有合规方案（每条槽的合规走法按绕过对方端点的哪一侧分类，任何搭配都必然相交）；`solve` 把两者合起来，结论为 `solved` / `infeasible` / `unknown`。
 - **`python/wall_gen.py`**：随机住宅墙面生成器（承重 / 非承重、门窗、梁柱、常见点位高度、强弱电间距、1–4 条槽），由整数种子完全确定。
 
 ## 搜索参数（`SearchParams`，Python 关键字参数同名）
@@ -79,7 +79,7 @@ pa.diagnose(scene, robot, planner)      # 逐条规划为什么失败：最小�
 pa.check(alt, scene, robot)             # 独立合规检查（应全为 0）
 
 import multi_route as mr
-mr.RouteClasses(scene, robot).infeasible   # True：已证明无解；False：不能下结论
+mr.RouteClasses(scene, robot).infeasible   # True：已证明在 1 cm 栅格上无解；False：不能下结论
 ```
 
 `room_plan.py` 把规划扩展到一个房间：每面墙的方案（无解时取替代方案）、墙的访问顺序、每面墙的扫掠方向与入口标记、墙间转场时间（Nav2 实测拟合 + 首次精对位），以及跨墙角回路（墙角过线或走地，线管保持连续）。顺序问题是每簇两个节点的广义旅行商问题，用子集动态规划精确求解。
@@ -120,7 +120,7 @@ python3 src/scr_planner/scripts/calibrate_time_model.py <run_dir> [<run_dir> ...
 - `--compare`：在同一批数据上评估已有预设的每站 RMSE、平均偏差与各站耗时之和的误差；
 - `--loo`：逐次运行留一交叉验证。
 
-`align_v1`、`align_v2` 的数据来自早期配置（`/odom` 为真值），在当前默认路径上 `align_v2` 每次运行低估 18–21 s，只用于复现此前的报告；`align_v3` 的数据来自沿墙精度实验中默认配置的 4 次运行，在 5 次未参与标定的运行（含联合规划与规则路线）上各站之和的误差为 −1.7 … +0.7 s。执行路径或仿真配置改变后应用新的执行记录重新标定：`traj_v1` 标定之后程序有过改动，它对现在的运行少算 2 %–5 %，`traj_v2` 在没有参与标定的 6 次运行上相差 −1.1 % 至 +2.0 %。两者给出的方案几乎相同（400 面随机墙中有方案的 320 面，318 面相同或等价），默认值保留 `traj_v1`，使规划结果与存档的基准一致；预测耗时用 `traj_v2`。标定、样本外检验与联合规划的 Gazebo 执行见 [plan_validation](../../docs/experiments/plan_validation/README.md)，标定方法的演变见 [技术报告](../../docs/report/README.md#91-时间模型的标定) 6.4 节。
+`align_v1`、`align_v2` 的数据来自早期配置（`/odom` 为真值），在当前默认路径上 `align_v2` 每次运行低估 18–21 s，只用于复现此前的报告；`align_v3` 的数据来自沿墙精度实验中默认配置的 4 次运行，在 5 次未参与标定的运行（含联合规划与规则路线）上各站之和的误差为 −1.7 … +0.7 s。执行路径或仿真配置改变后应用新的执行记录重新标定：`traj_v1` 标定之后程序有过改动，它对现在的运行少算 2 %–5 %，`traj_v2` 在没有参与标定的 6 次运行（任务与标定时相同，换了打滑种子）上相差 −1.1 % 至 +2.0 %。两者给出的方案几乎相同（400 面随机墙中有方案的 320 面，318 面相同或等价），默认值保留 `traj_v1`，使规划结果与存档的基准一致；预测耗时用 `traj_v2`。标定、样本外检验与联合规划的 Gazebo 执行见 [plan_validation](../../docs/experiments/plan_validation/README.md)，标定方法的演变见 [技术报告](../../docs/report/README.md#91-时间模型的标定) 9.1 节。
 
 其他脚本：`wall_benchmark.py`（规划器与施工规范的随机墙面对比）、`station_order_benchmark.py`（停靠站划分与顺序的离线对比）、`task_planning_benchmark.py` / `task_planning_report.py`（联合规划的批量基准与统计，见 [报告](../../docs/experiments/task_planning/README.md)；`--no-negotiate` 复现引入第二阶段之前的数据，`--feeds nearest` 改用就近引线）、`two_stage_report.py`（第二阶段、已发表基线与按总体的最优性证书）、`shared_window_check.py`（停靠站 DP 的“共用窗口边界”假设损失多少）、`plot_execution.py` / `plot_station_order.py`（作图）。
 

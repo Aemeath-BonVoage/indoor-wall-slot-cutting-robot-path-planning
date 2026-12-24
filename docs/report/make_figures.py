@@ -433,8 +433,84 @@ def fig_summary(out):
     fs.save(fig, out)
 
 
+# ---------------------------------------------------------------------------
+# 首页三联图
+# ---------------------------------------------------------------------------
+def fig_front(out):
+    """首页与两页简介用的三联图：沿墙精度、切削力下的刀尖偏移、六面新墙上的误差与标记距离."""
+    fig, (a, b, c) = fs.subplots(1, 3, width='double', height=2.2,
+                                 gridspec_kw={'width_ratios': (1.12, 1.2, 1)})
+
+    # (a) 每次整墙运行中 11 个停靠站的最大刀尖沿墙误差（补偿后）；短线为中位数
+    pooled = load(os.path.join(EXP, 'along_wall_accuracy', 'pooled_accuracy.csv'))
+    cfgs = [('single_off', 'One tag,\nodometry\nbetween', 'baseline'),
+            ('scale_single', 'One tag,\nstrafe scale\nestimated', 'alt'),
+            ('known_err5', 'Tags 5 mm\noff, record\ntrusted', 'neutral'),
+            ('defaults', 'Tags and\nscale\nestimated', 'proposed')]
+    for i, (g, _, role) in enumerate(cfgs):
+        rows = [r for r in pooled if r['group'] == g]
+        v = np.array([float(r['tip_max_mm']) for r in rows])
+        for dx, y, r in zip(np.linspace(-0.12, 0.12, len(v)), v, rows):
+            exact = g == 'defaults' and float(r['map_error_mm']) == 0
+            a.plot(i + dx, y, ls='none', marker=fs.MARKER[role], ms=3.2, mew=0.7,
+                   color=fs.color(role), mfc=fs.color(role) if exact else 'none')
+        m = float(np.median(v))
+        a.plot([i - 0.28, i + 0.28], [m, m], color=INK, lw=0.9)
+        a.text(i + 0.31, m, f'{m:.1f}', fontsize=7, va='center')
+        a.text(i, 0.24, f'n = {len(v)}', fontsize=7, ha='center', color=INK2)
+    a.set_yscale('log')
+    fs.plain_log(a)
+    a.set_ylim(0.2, 60)
+    a.set_xticks(range(len(cfgs)))
+    a.set_xticklabels([x[1] for x in cfgs], fontsize=7)
+    a.set_xlim(-0.5, len(cfgs) - 0.3)
+    a.set_ylabel(fs.label('Tool-tip error along the wall', 'mm'))
+    fs.panel_label(a, 'a', 'Worst of 11 stations, dry cut')
+
+    # (b) 带力整墙运行中横槽逐刀的刀尖峰值偏移（底盘位移折算到刀尖）；短线与数字为中位数
+    cuts = [r for r in load(os.path.join(EXP, 'cutting_force', 'hold_baselines_gazebo_cuts.csv'))
+            if r['orientation'] == 'h']
+    cfgs = [('P', 'Propor-\ntional', 'baseline'), ('PID', 'PID', 'neutral'),
+            ('DOB', 'Observer', 'alt'), ('DOB+FF', 'Observer,\nfeed-\nforward', 'proposed')]
+    for i, (h, _, role) in enumerate(cfgs):
+        v = np.array([float(r['peak_mm']) for r in cuts if r['hold'] == h])
+        b.plot(i + np.linspace(-0.2, 0.2, len(v)), v, ls='none', marker=fs.MARKER[role], ms=2.4,
+               color=fs.color(role), mfc='none', mew=0.6)
+        m = float(np.median(v))
+        b.plot([i - 0.28, i + 0.28], [m, m], color=INK, lw=0.9)
+        b.text(i + 0.31, m, f'{m:.1f}' if m < 20 else f'{m:.0f}', fontsize=7, va='center')
+        b.text(i, 0.24, f'{len(v)} cuts', fontsize=7, ha='center', color=INK2)
+    b.set_yscale('log')
+    fs.plain_log(b)
+    b.set_ylim(0.2, 200)
+    b.set_xticks(range(len(cfgs)))
+    b.set_xticklabels([x[1] for x in cfgs], fontsize=7)
+    b.set_xlim(-0.5, len(cfgs) - 0.3)
+    b.set_ylabel(fs.label('Peak tool-tip deviation per cut', 'mm'))
+    fs.panel_label(b, 'b', 'Cutting force, brick, 5.5 mm/s')
+
+    # (c) 六面新墙上每个停靠站的刀尖沿墙误差，横轴为它到最近标记的距离
+    stations = load(os.path.join(EXP, 'other_walls', 'stations_summary.csv'))
+    for root, role, name in (('runs', 'baseline', 'three tags'),
+                             ('runs_high', 'proposed', 'six tags, 0.6 m apart')):
+        rows = [r for r in stations if r['root'] == root]
+        c.plot([float(r['tag_distance_m']) for r in rows], [abs(float(r['tip_mm'])) for r in rows],
+               ls='none', marker=fs.MARKER[role], ms=2.6, mfc='none', mew=0.6,
+               color=fs.color(role), label=name)
+    c.axhline(3, color=fs.color('reference'), lw=0.6, ls=':')
+    c.text(0.02, 3.1, '3 mm', fontsize=7, va='bottom', color=INK2)
+    c.set_xlim(0, 1.4)
+    c.set_ylim(0, 9)
+    c.set_xlabel(fs.label('Distance to the nearest tag', 'm'))
+    c.set_ylabel(fs.label('Tool-tip error along the wall', 'mm'))
+    c.legend(loc='upper left', fontsize=7, handletextpad=0.2, borderaxespad=0.1)
+    fs.panel_label(c, 'c', 'Every station, six new walls')
+    fs.save(fig, out)
+
+
 if __name__ == '__main__':
     fig_architecture(os.path.join(HERE, 'fig_architecture.png'))
     fig_pipeline(os.path.join(HERE, 'fig_pipeline.png'))
     fig_summary(os.path.join(HERE, 'fig_summary.png'))
-    print('已保存 fig_architecture、fig_pipeline、fig_summary（png 与 pdf）')
+    fig_front(os.path.join(HERE, 'fig_front.png'))
+    print('已保存 fig_architecture、fig_pipeline、fig_summary、fig_front（png 与 pdf）')

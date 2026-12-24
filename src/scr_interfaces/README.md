@@ -8,7 +8,7 @@
 |---|---|---|
 | `FineAlign` | `/task_skills/fine_align` | 精对位到定位标记正前方 `standoff` 处，确定墙面坐标原点；结果含估计误差与原点残差 |
 | `MoveToStation` | `/task_skills/move_to_station` | 墙面坐标闭环横移 / 接近到沿墙 `lateral_offset`、离墙 `standoff`；收敛或残差可补偿时成功，结束后进入定点保持；结果 `odom_since_fix` 为到站时自上次接受标记更新以来的沿墙里程计行程（米） |
-| `CutStation` | `/task_skills/cut_station` | 测到站残差、补偿机械臂点、逐点执行；单站任务（`station = -1`）另做可达性检查、缩回与空切后移 |
+| `CutStation` | `/task_skills/cut_station` | 测到站残差、补偿机械臂点，再按 `arm_motion.mode` 执行（默认整站一条连续轨迹）；单站任务（`station = -1`）逐点执行，另做可达性检查、缩回与空切后移 |
 | `HoldBase` | `/task_skills/hold_base` | 定点保持，直到目标被取消 |
 | `ScanMarker` | `/task_skills/scan_marker` | 相机射线与激光墙面求交检测定位标记 |
 | `RetractArm` | `/task_skills/retract_arm` | 机械臂缩回到接近位姿 |

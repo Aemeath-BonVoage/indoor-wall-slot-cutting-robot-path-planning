@@ -7,6 +7,15 @@ on:
   workflow_dispatch:
 
 jobs:
+  docs:
+    name: Links and headline numbers
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check links, anchors and headline numbers against the data files
+        run: python3 docs/check_docs.py
+
   build-and-test:
     name: ROS 2 Humble build & test
     runs-on: ubuntu-22.04

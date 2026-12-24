@@ -6,8 +6,8 @@
 
 机械臂控制器在执行动作时会阻塞主节点的回调，因此本模块使用独立节点和独立线程运行：
 - 每收到一帧里程计（50 Hz）计算一次指令，把底盘保持在 hold() 时的位姿（局部闭环，用
-  轮式里程计：融合后的 /odom 在 mm/s 级的慢速运动下明显偏小，见
-  docs/experiments/system_modernization）。控制由里程计消息驱动而不是定时器：定时器按仿真
+  轮式里程计：由底盘控制器直接发布，延迟只有几毫秒，朝向不含陀螺误差的积分，见
+  docs/USER_GUIDE.md 第 2.4 节）。控制由里程计消息驱动而不是定时器：定时器按仿真
   时钟计时，而 gazebo_ros 默认以 10 Hz 发布 /clock，50 Hz 的定时器实际每 0.1 s 成批触发
   五次，控制周期既不均匀也不是 20 ms（见 docs/experiments/cutting_force 的 Gazebo 验证）。
   /clock 已改为 100 Hz（scr_description/config/gazebo.yaml），这里仍由消息驱动；

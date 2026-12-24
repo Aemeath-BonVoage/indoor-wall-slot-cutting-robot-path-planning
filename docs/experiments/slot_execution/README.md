@@ -23,10 +23,10 @@
   2. **精对位**（AprilTag + 激光 EKF，见 [`fine_alignment`](../fine_alignment/README.md)）到标记前 0.70 m；墙面坐标原点取 EKF 估计的标记位置（第一版取对位停车时的里程计位姿，见“精对位改进后的复测”）；
   3. 逐站：
      - **到站**：沿墙横移（墙面相对状态 EKF：沿墙位置由里程计外推，离墙距离与朝向由激光更新，当前默认还用多标记地图更新沿墙位置并在线估计横移比例，见 [along_wall_accuracy](../along_wall_accuracy/README.md)；经激光**防碰撞守护**限速）；站间距离超过 `--max-strafe`（默认 1.5 m）时，先缩回机械臂、退到离墙 1.2 m 用 **Nav2** 过去，再横移 / 接近到站；
-     - **定点保持**：`base_hold.py`（力控底盘整定的 P 5 / 6，由每条轮式里程计消息触发，约 50 Hz）；
+     - **定点保持**：`base_hold.py`（由每条轮式里程计消息触发，约 50 Hz；本报告的运行用力控底盘整定的比例控制 P 5 / 6，当前默认为扰动观测器，见 [execution_issues](../execution_issues/README.md) 第 6 节）；
      - **残差补偿**：用传感器测出横向 / 离墙 / 朝向残余误差，修正本站的机械臂点（刀尖离底盘中心约 0.69 m，0.5° 朝向误差就会让刀尖横移约 6 mm）；
      - **切割**：当前默认把一站的机械臂点作为一条连续轨迹执行（[arm_trajectory](../arm_trajectory/README.md)）；本报告前几节的数据取自逐点执行（每点 2 s，现保留为 `arm_motion.mode = point_to_point`）。`--dry-run-gap` 为空切。
-- **实验记录器**：`scr_planner/scripts/execute_slot_plan.py` 不再有自己的执行逻辑。它继承主任务、调用同一个 `run_slot_plan`，只额外订阅 Gazebo 真值，记录刀尖轨迹、每站到位误差、底盘漂移，并与规划槽线比较，输出 `stations.csv` / `tool_trace.csv` / `summary.yaml`。本报告的数据都由它产生。
+- **实验记录器**：`scr_planner/scripts/execute_slot_plan.py` 不再有自己的执行逻辑。它是 `/execute_slot_plan` 的客户端，与 `navigation_cutting_task` 走同一条执行路径，只额外订阅 Gazebo 真值，记录刀尖轨迹、每站到位误差、底盘漂移，并与规划槽线比较，输出 `stations.csv` / `tool_trace.csv` / `summary.yaml`。本报告的数据都由它产生。
 - 每站的 `points` 与 `navigation_cutting_task` 单站任务 YAML 的格式相同；pytest（`test_main_task_executes_plan_file`、`test_main_task_compensation_cancels_station_error`）检查主任务对规划文件的解析、空切位置和补偿公式。
 
 此前有两套执行器：`execute_slot_plan.py` 自带横移、定点保持（k = 1.0、20 Hz，按仿真配置 v1 整定）和补偿；主任务只有单站流程。现在合并为主任务一条路径，记录器只做评估。
@@ -182,7 +182,7 @@
 | 刀尖轨迹误差（平均 / 95 分位 / 最大） | 0.24–0.33 / 0.4–1.0 / 1.2–1.3 mm | 0.30 / 1.1 / 1.6 mm |
 
 - 精度不受影响：横向参考始终是对位时的里程计位姿（Nav2 只负责粗到达，最后由横移闭环到站），里程计在 10 段往返后没有可见漂移；离墙误差变大是因为从 1.2 m 接近时停在 5 mm 容差的边缘，到站后由补偿消除。
-- 没有观察到 AMCL 在墙前的航向漂移影响：AMCL 只用在 Nav2 的粗导航阶段，离墙 0.7 m 处的精定位只用激光拟合墙面和里程计。
+- 没有观察到 AMCL 在墙前的航向漂移影响：AMCL 只用在 Nav2 的粗导航阶段，离墙 0.7 m 处的精对位只用激光拟合墙面和里程计。
 - 代价是每站多约 6.4 s，所以只在站间距离大时用（默认阈值 1.5 m，约 16 s 横移）。
 
 ### 离线对比（100 面随机墙，标定后的模型）
@@ -268,7 +268,7 @@
 
 - 两个预设保存在 `slot_plan.TIME_MODELS`，当时 `TimeModel()` 的默认值为 `align_v2`（之后依次改为 `align_v3` 与连续轨迹下的 `traj_v1`，见 [plan_validation](../plan_validation/README.md)、[arm_trajectory](../arm_trajectory/README.md)）；`plan_wall_slots.py --time-model=align_v1` 等可复现此前的报告数字。
 - 重标定只改变 t_settle（4.40 → 2.83 s），t_point 与 v_strafe 基本不变：站数在总时间中的权重下降，机械臂点数的权重相对上升。
-- **局限**：只有一份规划（11 站）、3 次运行；横移距离只覆盖 0.055–0.23 m，站间相距 1 m 以上时 v_strafe 是外推值；偶发停顿的原因当时没有排查（后来的排查见 [execution_issues](../execution_issues/README.md) 第 3 节）。用新模型规划的任务尚未在 Gazebo 中做样本外验证。任务级规划在新模型下的结果见 [task_planning](../task_planning/README.md#时间模型重标定精对位第二版)。
+- **局限**：只有一份规划（11 站）、3 次运行；横移距离只覆盖 0.055–0.23 m，站间相距 1 m 以上时 v_strafe 是外推值；偶发停顿的原因当时没有排查（后来的排查见 [execution_issues](../execution_issues/README.md) 第 3 节）。用新模型规划的任务当时没有在 Gazebo 中做样本外验证；之后的检验见 [plan_validation](../plan_validation/README.md)：在后来的执行路径上 `align_v2` 每次运行低估 18–21 s，已由 `align_v3` 取代。任务级规划在新模型下的结果见 [task_planning](../task_planning/README.md#时间模型重标定精对位第二版)。
 
 ```bash
 python3 src/scr_planner/scripts/calibrate_time_model.py docs/experiments/slot_execution/runs/fine_align_dp \
@@ -290,11 +290,11 @@ python3 src/scr_planner/scripts/calibrate_time_model.py docs/experiments/slot_ex
 
 数据在 [`runs/single_slot`](runs/single_slot)（最后一行，n = 1）。
 
-### 在当前默认配置上复测
+### 在编码器里程计配置上复测
 
-规划器已不再生成圆弧拐角，“底盘不保持”也不再是执行路径中的选项，所以只复测最后一行。规划由当前的 `plan_wall_slots.py` 从只含这一个任务的墙面任务文件生成（[`execution_issues/plans/`](../execution_issues/plans/)），槽线与早期运行完全相同（同一条直角折线，同样 10 个停靠站）；其余全部取当前默认：仿真配置 v2、底盘 ros2_control + 编码器误差模型 + EKF、Nav2 Smac 2D + MPPI、精对位第二版 + 多标记地图 + 横移比例估计、连续轨迹切割、比例定点保持、空切间隙 10 mm、补偿开。种子 1–3（编码器打滑过程），每个种子 1 次（[`execution_issues/runs/single_slot_s*`](../execution_issues/runs/)，汇总脚本 [`analyze_single_slot.py`](../execution_issues/analyze_single_slot.py)）。
+规划器已不再生成圆弧拐角，“底盘不保持”也不再是执行路径中的选项，所以只复测最后一行。规划由当前的 `plan_wall_slots.py` 从只含这一个任务的墙面任务文件生成（[`execution_issues/plans/`](../execution_issues/plans/)），槽线与早期运行完全相同（同一条直角折线，同样 10 个停靠站）；其余全部取当时的默认（之后定点保持改为扰动观测器、标记位置改为在线估计、`/clock` 改为 100 Hz，没有再测）：仿真配置 v2 的机械臂、底盘 ros2_control + 编码器误差模型 + EKF、Nav2 Smac 2D + MPPI、精对位第二版 + 多标记地图 + 横移比例估计、连续轨迹切割、比例定点保持、空切间隙 10 mm、补偿开。种子 1–3（编码器打滑过程），每个种子 1 次（[`execution_issues/runs/single_slot_s*`](../execution_issues/runs/)，汇总脚本 [`analyze_single_slot.py`](../execution_issues/analyze_single_slot.py)）。
 
-| 指标 | 早期（仿真配置 v1，n = 1） | 当前默认（n = 3，各次值） | 当前平均 |
+| 指标 | 早期（仿真配置 v1，n = 1） | 复测（n = 3，各次值） | 复测平均 |
 |---|---|---|---|
 | 刀尖轨迹误差 平均 | 1.55 mm | 0.20 / 0.16 / 0.17 mm | 0.18 mm |
 | 刀尖轨迹误差 95 分位 | 12.8 mm | 0.28 / 0.20 / 0.20 mm | 0.23 mm |
@@ -318,7 +318,7 @@ python3 src/scr_planner/scripts/calibrate_time_model.py docs/experiments/slot_ex
 - **机械臂运动时底盘漂移**：仿真配置 v1 中不加保持时一站内最多漂 11 cm，与机械臂关节被运动学驱动有关（仿真配置 v2 已修正）。现在到站即用 `BaseHold` 定点保持，切割期间漂移 ≤ 0.4 mm（上表）。
 - **朝向误差 × 力臂**：激光测得的朝向与真值相差 ≤ 0.15°，所以按测量值补偿有效。
 
-## 本次端到端打通中发现并修复的问题
+## 端到端执行中发现并修正的问题
 
 | 问题 | 现象 | 根因 | 修复 |
 |---|---|---|---|
@@ -329,7 +329,7 @@ python3 src/scr_planner/scripts/calibrate_time_model.py docs/experiments/slot_ex
 
 ## 局限
 
-- **真机上的切削反力不在本项目范围内**：空切不受切削反力；上真机时，刀具反力对底盘的影响需要另行评估，但本项目的定点保持与残差补偿机制可以直接沿用。
+- **本报告的运行不含切削反力**：结果不能外推到带力切割。本报告所用的比例保持在模型切削力（烧结砖，进给 5.5 mm/s）下刀尖偏移达 8 cm，不能沿用，默认的定点保持之后改为扰动观测器（[cutting_force](../cutting_force/README.md)）；到站残差补偿在带力运行中照常使用。
 - **参考偏差**：第一版精对位下每次运行到站横向误差有 0.65–2.3 mm 的常值偏差，等于起点对位停下时的沿墙残余误差；精对位改进并以估计的标记位置为原点后降到 ±0.2 mm 量级（见“精对位改进后的复测”，2 + 1 次运行）。
 - **时间模型来自仿真**：54 个停靠站、两种方案；示例任务的预测是样本内检验。真机上需要重新标定。本文的 DP 不考虑横移距离，所以在完整模型下只是近似最优（此后已改，见 [任务级联合规划](../task_planning/README.md)）。
 - **离线对比有选择偏差**：100 面墙是从 175 面中选出的。其余 75 面至少有一条槽在可切高度内找不到合规路线（在 0.53 m 高的带内，“横槽 ≤ 50 cm”和“两弯间 ≥ 24 cm”很难同时满足），被跳过。所以非承重多槽墙在样本中偏少（49 面，承重墙 51 面）。
@@ -349,11 +349,12 @@ python3 src/scr_planner/scripts/plan_wall_slots.py src/scr_planner/config/wall_t
 # 2. Gazebo 中逐站执行（只读规划文件）。带 Nav2 的流程用 rtf=1。
 #    执行由行为树任务层完成（sim_nav.launch.py 默认启动）；本报告的数据在早期配置下取得：
 #    底盘力控插件、/odom 为真值、NavFn + DWB，单个定位标记、站间只用里程计
-#    （当前默认的标记地图与横移比例估计需关闭）
+#    （当前默认的标记地图与横移比例估计需关闭，机械臂改为逐点执行，定点保持改为比例控制）
 sed -e 's/tag_map: tag_map.yaml/tag_map: ""/' -e 's/estimate_scale: true/estimate_scale: false/' \
-    -e 's/strafe_tag_updates: true/strafe_tag_updates: false/' \
+    -e 's/estimate_tag_map: true/estimate_tag_map: false/' -e 's/strafe_tag_updates: true/strafe_tag_updates: false/' \
     $(ros2 pkg prefix scr_arm_controller)/share/scr_arm_controller/config/fine_alignment.yaml \
     > /tmp/fine_alignment_single_tag.yaml
+printf '    arm_motion: {mode: point_to_point}\n    hold: {mode: p}\n' >> /tmp/fine_alignment_single_tag.yaml
 ros2 launch scr_bringup sim_nav.launch.py gui:=false rviz:=false base_control:=plugin \
     params_file:=$(ros2 pkg prefix scr_navigation)/share/scr_navigation/config/nav2_params_dwb.yaml \
     alignment_params:=/tmp/fine_alignment_single_tag.yaml
@@ -372,11 +373,12 @@ ros2 launch scr_bringup sim_nav.launch.py gui:=false rviz:=false base_control:=p
     params_file:=$(ros2 pkg prefix scr_navigation)/share/scr_navigation/config/nav2_params_dwb.yaml \
     alignment_params:=/tmp/fine_alignment_nofold.yaml
 ros2 run scr_planner execute_slot_plan.py docs/experiments/slot_execution/runs/dp/slot_plan.yaml /tmp/run_nofold --dry-run-gap=0.01
-#   单条槽复测（当前默认配置，种子 1–3；每次约 5 min 墙钟）：
+#   单条槽复测（种子 1–3；每次约 5 min 墙钟）。原数据用比例保持（--hold p）、已知标记地图
+#   （fine_alignment.yaml 中 estimate_tag_map: false）与 10 Hz 的 /clock 取得：
 python3 src/scr_planner/scripts/plan_wall_slots.py docs/experiments/execution_issues/plans/wall_task_single_slot.yaml \
     docs/experiments/execution_issues/plans/plan_single_slot.yaml
 python3 docs/experiments/execution_issues/run_full_wall.py docs/experiments/execution_issues/plans/plan_single_slot.yaml \
-    docs/experiments/execution_issues/runs/single_slot_s1 --seed 1
+    docs/experiments/execution_issues/runs/single_slot_s1 --seed 1 --hold p
 python3 docs/experiments/execution_issues/analyze_single_slot.py
 
 # 3. 标定时间模型、离线对比、作图

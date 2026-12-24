@@ -19,7 +19,7 @@
 | `RecordStation` | 同步动作 | 每站结束时追加 `StationRecord` |
 | `CountRecovery` | 同步动作 | 恢复路径计数（本站 / 全程） |
 | `CheckFlag` | 条件 | 布尔端口为 true 时成功 |
-| `RealignDue` | 条件 | 按行程重新对位：`since_fix + |move_dist| > threshold`（`threshold ≤ 0` 关闭）时成功，判定结果写到 `due` |
+| `RealignDue` | 条件 | 按行程重新对位：`since_fix + \|move_dist\| > threshold`（`threshold ≤ 0` 关闭）时成功，判定结果写到 `due` |
 
 `slot_plan.xml` 中的子树：`AlignToMarker`（精对位，失败时重新导航再对位）、`ReachStation`（到站）、`ReachWithRecovery`（到站，失败时回标记重新对位后再到站）、`CutHolding`（定点保持下切割本站）、`ScheduledRealign`（横移回参考标记前 → `AlignToMarker`）与 `ExecuteStation`（每站开始前由 `RealignDue` 决定是否先执行 `ScheduledRealign`）。黑板上的 `since_fix` 是自上次接受标记更新以来的沿墙里程计行程：`FineAlign` 成功时清零，`MoveToStation` 成功时取结果中的 `odom_since_fix`；`move_dist` 由 `ForEachStation` 给出。计划内的重新对位记入 `StationRecord.realigned`，不计入恢复次数。
 

@@ -209,8 +209,8 @@ class CuttingSkills(Node):
 
         # 里程计订阅
         # 局部闭环（精对位预测、横移外推、定点保持）用的里程计话题。融合定位（EKF）时
-        # 用轮式里程计 /wheel/odom：robot_localization 输出的 /odom 在 mm/s 级的慢速运动下
-        # 明显偏小（定点保持会被它带着漂移），而轮式里程计在短时内与真值一致
+        # 用轮式里程计 /wheel/odom：由底盘控制器直接发布，延迟只有几毫秒，短时内与真值一致；
+        # 融合输出的朝向含陀螺误差的积分，定点保持会带着底盘慢慢转动
         self.declare_parameter('odom_topic', '/odom')
         self.odom_topic = self.get_parameter('odom_topic').value
         self.odom_sub = self.create_subscription(
