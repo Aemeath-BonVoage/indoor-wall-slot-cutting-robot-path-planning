@@ -17,7 +17,7 @@ summary.yaml（字段与早期版本相同，另增 recoveries、realigned、sin
                                            [--no-compensation] [--max-strafe=1.5] [--bt=<xml>]
                                            [--realign-distance=0.3]
 
-退出码：0 全部完成，1 有停靠站没有完成，3 一站也没有完成。后两种情况同样写出各条轨迹与
+退出码：0 全部完成，1 有停靠站没有完成，2 规划文件中没有可执行的方案，3 一站也没有完成。1 与 3 时同样写出各条轨迹与
 summary.yaml（error 为原因）；一站也没有完成时没有 stations.csv。
 
 --realign-distance：无标记更新的沿墙行程超过该值（米）时先回参考标记重新对位；

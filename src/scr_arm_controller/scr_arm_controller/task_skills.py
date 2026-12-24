@@ -31,6 +31,7 @@ import rclpy
 from geometry_msgs.msg import Twist, WrenchStamped
 from gazebo_msgs.msg import ModelStates
 from nav_msgs.msg import Odometry
+from rcl_interfaces.msg import ParameterDescriptor
 from rclpy.duration import Duration
 from rclpy.node import Node
 from rclpy.parameter import Parameter
@@ -113,6 +114,21 @@ ALIGNMENT_PARAMS = {
     'tag_map_output': '',              # 估计结果（均值 + 协方差）写入的地图 YAML；空串不写
     'tag_map_floor': 0.0005,           # 导出协方差中计入的相机系统误差（米，1σ）
 }
+
+
+def declare_params(node, prefix, defaults):
+    """
+    声明一组参数 → {名称: 当前值}.
+
+    参数文件里的 0 是整数；浮点参数声明为动态类型，两种写法都接受，取出时统一为浮点数。
+    """
+    values = {}
+    for name, default in defaults.items():
+        is_float = isinstance(default, float)
+        value = node.declare_parameter(prefix + name, default,
+                                       ParameterDescriptor(dynamic_typing=is_float)).value
+        values[name] = float(value) if is_float else value
+    return values
 
 
 class CutStateReporter:
@@ -252,13 +268,9 @@ class CuttingSkills(Node):
         self.phase = 'idle'            # idle / move / cut：相邻两点都在切深时为 cut
 
         # 精对位：传感器前端（激光拟合墙面 + 相机检测定位标记）与墙面相对状态估计
-        for k, v in ALIGNMENT_PARAMS.items():
-            self.declare_parameter('alignment.' + k, v)
-        self.align_cfg = {k: self.get_parameter('alignment.' + k).value
-                          for k in ALIGNMENT_PARAMS}
-        self.observe_joint1 = float(self.align_cfg['observe_joint1'])
-        for k, v in ARM_MOTION_PARAMS.items():
-            self.declare_parameter('arm_motion.' + k, v)
+        self.align_cfg = declare_params(self, 'alignment.', ALIGNMENT_PARAMS)
+        self.observe_joint1 = self.align_cfg['observe_joint1']
+        declare_params(self, 'arm_motion.', ARM_MOTION_PARAMS)
         self.last_trajectory = None     # 最近一次连续轨迹（arm_trajectory.ArmTrajectory）
         a = self.align_cfg
         # 传感器数据在独立线程的节点上接收，图像（含标记检测）另占一个（原因见 background_node）
@@ -1244,7 +1256,8 @@ class CuttingSkills(Node):
         等底盘在定点保持下停稳：window 秒内相对保持点的偏差变化不超过 0.5 mm、0.05°.
 
         被推开的底盘要几秒才回到保持点，退刀结束时可能还在移动；这时对几帧激光取平均，得到的是
-        途中的离墙距离。超过 timeout 秒仍未停稳时只告警，由重新到站时的检查决定能否继续。
+        途中的离墙距离。里程计中断时偏差停在旧值上，不算停稳。超过 timeout 秒仍未停稳时只告警，
+        由重新到站时的检查决定能否继续。
         """
         begin = since = self.sim_now()
         ref = self.base_hold.offset()
@@ -1254,7 +1267,8 @@ class CuttingSkills(Node):
             if e is None or self.abort_requested():
                 return
             if (math.hypot(e[0] - ref[0], e[1] - ref[1]) > 5e-4
-                    or abs(e[2] - ref[2]) > math.radians(0.05)):
+                    or abs(e[2] - ref[2]) > math.radians(0.05)
+                    or now - self.base_hold.stamp > float(self.align_cfg['stale_odom_stop'])):
                 ref, since = e, now
             if now - begin > timeout:
                 self.get_logger().warn('退刀之后底盘没有停稳')

@@ -89,6 +89,22 @@ def test_resolve_path():
     assert resolve_path('~/maps/a.yaml', '/cfg') == os.path.expanduser('~/maps/a.yaml')
 
 
+def test_float_parameters_accept_integers(ros_domain):
+    """观测位姿的滑台高度正好取 0 时，参数文件里写成整数也能启动."""
+    rclpy = pytest.importorskip('rclpy')
+    declare_params = pytest.importorskip('scr_arm_controller.task_skills').declare_params
+    rclpy.init(domain_id=ros_domain)
+    node = rclpy.create_node('float_parameters', parameter_overrides=[
+        rclpy.parameter.Parameter('a.lift', value=0), rclpy.parameter.Parameter('a.ids', value=3)])
+    try:
+        values = declare_params(node, 'a.', {'lift': -0.15, 'rate': 20.0, 'ids': 0, 'on': True})
+    finally:
+        node.destroy_node()
+        rclpy.shutdown()
+    assert values == {'lift': 0.0, 'rate': 20.0, 'ids': 3, 'on': True}
+    assert isinstance(values['lift'], float) and isinstance(values['ids'], int)
+
+
 def test_observation_height_fits_the_default_map():
     """观测位姿的滑台高度与默认地图中标记的高度成对：joint1 = v − 0.85."""
     config = os.path.join(os.path.dirname(__file__), '..', 'config')

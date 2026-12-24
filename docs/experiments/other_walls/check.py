@@ -2,8 +2,10 @@
 """
 把六面新墙的 Gazebo 运行与 predict.py 事先存档的预测对照.
 
-  python3 check.py        # 读取 runs/*/ 与 runs_covered/*/，写 runs_summary.csv、covered_summary.csv、
-                          # stations_summary.csv、fig_other_walls.{png,pdf}、fig_tag_distance.{png,pdf}
+  python3 check.py        # 读取 runs、runs_covered、runs_high、runs_example_high 与
+                          # execution_issues/runs 中的两次，写 runs_summary.csv、time_model.csv、
+                          # stations_summary.csv、covered_summary.csv、high_summary.csv、
+                          # example_high.csv 与两张图（fig_other_walls、fig_tag_distance）
   python3 check.py --conflicts   # 六个标记在两种高度上与六份规划的槽线是否冲突（重新规划以取得槽线，约 1 min）
   python3 check.py --lift        # 标记与观测位姿抬高后每站多用的换位时间（按轨迹限值计算），写 high_lift.csv
 
@@ -11,7 +13,8 @@
   耗时    各站耗时之和与预测相差不超过 2 %；
   误差    各站 |û − u| 的最大值在预测的 5–95 % 区间内。
 沿墙估计误差 û − u = sensed_lateral − lateral（stations.csv，毫米）。另外给出每个停靠站的误差落在
-该站预测 95 % 区间内的比例（不作判据）。没有完成全部停靠站的运行照样列出，两项判据记为不通过。
+该站预测 95 % 区间内的比例（不作判据）。没有完成全部停靠站的运行照样列出，两项判据记为不通过；一站也
+没有完成的运行没有 stations.csv，只有完成站数等几项。
 
 time_error_same_version_pct 为事后加入的核对，不作判据：traj_v1 标定之后执行程序改过，每站的固定
 开销随之变化。用同一版程序在原来那面墙上的两次运行（SAME_VERSION）求出每站平均多用的时间，加到
@@ -26,6 +29,7 @@ runs_covered/ 是标记铺满作业范围（tags_covered.yaml）时同样六面�
 README 第 6.3 节）；画面的几何不变，预测与判据也不变。
 """
 import csv
+import glob
 import gzip
 import math
 import os
@@ -65,11 +69,22 @@ def rows_of(path):
         return list(csv.DictReader(f))
 
 
+def load_run(d):
+    """→ (summary.yaml 的内容, stations.csv 的各行)；没有跑完或一站也没有完成时，缺的部分为空."""
+    s, st = {}, []
+    if os.path.exists(os.path.join(d, 'summary.yaml')):
+        with open(os.path.join(d, 'summary.yaml'), encoding='utf-8') as f:
+            s = yaml.safe_load(f)
+        if os.path.exists(os.path.join(d, 'stations.csv')):
+            st = rows_of(os.path.join(d, 'stations.csv'))
+    return s, st
+
+
 def extra_time(dirs):
     """每站比 traj_v1 多用的时间（s）→ [(多用的时间, 横移距离 m, 模型的切割时间 s), ...]."""
     model, out = TimeModel.preset('traj_v1'), []
     for d in dirs:
-        for r in rows_of(os.path.join(d, 'stations.csv')):
+        for r in load_run(d)[1]:
             dist, cut = float(r['move_dist_m']), model.cut(int(r['points']),
                                                            float(r['cut_cm']) / 100.0)
             out.append((float(r['station_s']) - model.move(dist) - cut, dist, cut))
@@ -107,13 +122,14 @@ def time_model_check(root):
                      error_pct=error(q, d)) for d in dirs]
     new = [os.path.join(root, f'{w}_s{31 + i + 6 * k}') for k in range(2)
            for i, w in enumerate(ROLES)]
-    first = new[:6] + [os.path.join(HERE, '..', 'execution_issues', 'runs', d)
-                       for d in SAME_VERSION]
-    q = fit(first)
-    out = rows('calibration', q, first) + rows('held_out_runs', q, new[6:])
-    for w in (*ROLES, name(first[-1])[0]):
-        out += rows('held_out_wall', fit([d for d in first if name(d)[0] != w]),
-                    [d for d in new + first[6:] if name(d)[0] == w])
+    # 一站也没有完成的运行不参与拟合与检验
+    first, second = ([d for d in part if load_run(d)[1]] for part in (new[:6], new[6:]))
+    same = [os.path.join(HERE, '..', 'execution_issues', 'runs', d) for d in SAME_VERSION]
+    q = fit(first + same)
+    out = rows('calibration', q, first + same) + rows('held_out_runs', q, second)
+    for w in (*ROLES, name(same[-1])[0]):
+        out += rows('held_out_wall', fit([d for d in first + same if name(d)[0] != w]),
+                    [d for d in first + second + same if name(d)[0] == w])
     for check in ('calibration', 'held_out_runs', 'held_out_wall'):
         for k in ('traj_v1_error_pct', 'error_pct'):
             e = [r[k] for r in out if r['check'] == check]
@@ -129,22 +145,19 @@ def run_row(d, pred, bands, extra):
     r = dict(wall=wall, seed=int(seed), stations=int(p['stations']), stations_done=0,
              predicted_s=float(p['t_total_s']), band_p5_mm=float(p['run_max_p5_mm']),
              band_p95_mm=float(p['run_max_p95_mm']), time_ok=False, est_ok=False)
-    path = os.path.join(d, 'summary.yaml')
-    if not os.path.exists(path):
+    s, st = load_run(d)
+    r.update({k: s[k] for k in ('stations_done', 'recoveries', 'sim_time_s') if k in s})
+    if not st:
         return r
-    with open(path, encoding='utf-8') as f:
-        s = yaml.safe_load(f)
-    st = rows_of(os.path.join(d, 'stations.csv'))
     lateral = [float(x['lateral_mm']) for x in st]
     est = [float(x['sensed_lateral_mm']) - v for x, v in zip(st, lateral)]
     tip = tip_errors(st, LEVER)[0]
     inside = [float(b['p2_5_mm']) <= e <= float(b['p97_5_mm']) for b, e in zip(bands[wall], est)]
-    r.update(stations_done=s['stations_done'], measured_s=s['stations_total_s'],
+    r.update(measured_s=s['stations_total_s'],
              est_max_mm=round(max(map(abs, est)), 2), stations_in_95=f'{sum(inside)}/{len(est)}',
              arrival_max_mm=round(max(map(abs, lateral)), 2),
              tip_max_mm=round(max(map(abs, tip)), 2),
-             path_err_max_mm=s['path_err_max_mm'], coverage=s['coverage'],
-             recoveries=s['recoveries'], sim_time_s=s['sim_time_s'])
+             path_err_max_mm=s['path_err_max_mm'], coverage=s['coverage'])
     r['time_error_pct'] = round(100.0 * (r['measured_s'] / r['predicted_s'] - 1.0), 2)
     r['time_error_same_version_pct'] = round(
         100.0 * (r['measured_s'] / (r['predicted_s'] + extra * r['stations_done']) - 1.0), 2)
@@ -157,13 +170,10 @@ def run_row(d, pred, bands, extra):
 def station_rows(root):
     """每次运行、每一站：到最近标记的距离（m）与刀尖沿墙误差、沿墙估计误差（mm）."""
     out = []
-    for d in sorted(os.listdir(os.path.join(HERE, root))):
-        path = os.path.join(HERE, root, d, 'stations.csv')
-        if not os.path.exists(os.path.join(HERE, root, d, 'summary.yaml')):
-            continue
-        st = rows_of(path)
-        wall, seed = d.rsplit('_s', 1)
-        for r, tip, est in zip(st, *tip_errors(st, LEVER)):
+    for d in sorted(glob.glob(os.path.join(HERE, root, '*_s*'))):
+        st = load_run(d)[1]
+        wall, seed = os.path.basename(d).rsplit('_s', 1)
+        for r, tip, est in zip(st, *(tip_errors(st, LEVER) if st else ((), ()))):
             u = float(r['u_c'])
             out.append(dict(root=root, wall=wall, seed=int(seed), station=int(r['station']),
                             u_c=round(u, 4),
@@ -180,19 +190,17 @@ def covered_rows(root, stations, three_tags, n_stations):
             if r['config'] == 'covered'}
     before, out = {(r['wall'], r['seed']): r for r in three_tags}, []
     for wall in ROLES:
-        for seed in sorted({r['seed'] for r in stations if r['wall'] == wall}):
+        for d in sorted(glob.glob(os.path.join(HERE, root, f'{wall}_s*'))):
+            seed, s = int(d.rsplit('_s', 1)[1]), load_run(d)[0]
             tip = [abs(r['tip_mm']) for r in stations if (r['wall'], r['seed']) == (wall, seed)]
-            with open(os.path.join(HERE, root, f'{wall}_s{seed}', 'summary.yaml'),
-                      encoding='utf-8') as f:
-                s = yaml.safe_load(f)
             b, p = before.get((wall, seed), {}), pred[wall]
             out.append(dict(
-                wall=wall, seed=seed, stations=n_stations[wall], stations_done=s['stations_done'],
-                tip_max_mm=max(tip), predicted_mean_mm=p['tip_max_mean_mm'],
+                wall=wall, seed=seed, stations=n_stations[wall], stations_done=len(tip),
+                tip_max_mm=max(tip, default=''), predicted_mean_mm=p['tip_max_mean_mm'],
                 predicted_p95_mm=p['tip_max_p95_mm'], within_3mm=sum(t <= TOL for t in tip),
-                tip_ok=s['stations_done'] == n_stations[wall] and max(tip) <= TOL,
-                coverage=s['coverage'], path_err_max_mm=s['path_err_max_mm'],
-                measured_s=s['stations_total_s'], recoveries=s['recoveries'],
+                tip_ok=sum(t <= TOL for t in tip) == n_stations[wall],
+                coverage=s.get('coverage', ''), path_err_max_mm=s.get('path_err_max_mm', ''),
+                measured_s=s.get('stations_total_s', ''), recoveries=s.get('recoveries', ''),
                 three_tags_tip_max_mm=b.get('tip_max_mm', ''),
                 three_tags_coverage=b.get('coverage', '')))
     return out
@@ -248,18 +256,17 @@ def example_rows():
             (0.95, os.path.join(HERE, 'runs_example_high'), 'example_s{}')):
         for seed in (41, 42):
             d = os.path.join(root, name.format(seed))
-            if not os.path.exists(os.path.join(d, 'summary.yaml')):
+            if not os.path.isdir(d):
                 continue
-            st = rows_of(os.path.join(d, 'stations.csv'))
-            with open(os.path.join(d, 'summary.yaml'), encoding='utf-8') as f:
-                s = yaml.safe_load(f)
-            tip = tip_errors(st, LEVER)[0]
+            s, st = load_run(d)
+            tip = tip_errors(st, LEVER)[0] if st else ()
             out.append(dict(
-                tag_height_m=height, seed=seed, stations_done=s['stations_done'],
-                tip_max_mm=round(float(max(map(abs, tip))), 2),
-                arrival_max_mm=round(max(abs(float(r['lateral_mm'])) for r in st), 2),
-                coverage=s['coverage'], measured_s=s['stations_total_s'],
-                recoveries=s['recoveries']))
+                tag_height_m=height, seed=seed, stations_done=len(st),
+                tip_max_mm=max((round(abs(float(e)), 2) for e in tip), default=''),
+                arrival_max_mm=max((round(abs(float(r['lateral_mm'])), 2) for r in st),
+                                   default=''),
+                coverage=s.get('coverage', ''), measured_s=s.get('stations_total_s', ''),
+                recoveries=s.get('recoveries', '')))
     return out
 
 

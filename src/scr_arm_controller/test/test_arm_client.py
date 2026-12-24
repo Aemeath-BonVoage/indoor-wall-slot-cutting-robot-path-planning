@@ -18,7 +18,7 @@ class FakeArm:
 
     def __init__(self):
         self.behaviour = 'ok'
-        self.cancelled = threading.Event()
+        self.accepted, self.cancelled = threading.Event(), threading.Event()
         self.node = rclpy.create_node('fake_arm')
         self.server = ActionServer(
             self.node, FollowJointTrajectory, '/arm_controller/follow_joint_trajectory',
@@ -32,6 +32,7 @@ class FakeArm:
     def _goal(self, _req):
         if self.behaviour == 'slow_accept':     # 应答晚于客户端的时限（1.5 s）
             time.sleep(2.0)
+        self.accepted.set()
         return GoalResponse.REJECT if self.behaviour == 'reject' else GoalResponse.ACCEPT
 
     def _cancel(self, _gh):
@@ -75,9 +76,10 @@ HOME = [0.0, 0.0, 0.02, 0.0]
 
 @pytest.mark.parametrize('behaviour, expected',
                          [('ok', True), ('late', True), ('reject', False), ('tolerance', False)])
-def test_outcome_is_reported(arm, behaviour, expected):
+def test_outcome_is_reported(arm, behaviour, expected, monkeypatch):
     fake, client = arm
     fake.behaviour = behaviour
+    monkeypatch.setattr(client, 'RESULT_MARGIN', 10.0)      # 结局与时限无关，不受机器快慢影响
     assert client.move_to_joints(HOME, duration=0.1) is expected
 
 
@@ -107,17 +109,18 @@ def test_abort_before_the_goal_is_acknowledged(arm):
     fake, client = arm
     fake.behaviour = 'slow_accept'
     fake.cancelled.clear()
-    t0, seen = time.monotonic(), []
+    fake.accepted.clear()
+    seen = []
 
     def should_abort():
-        seen.append(time.monotonic() - t0)
-        return seen[-1] > 0.2
+        seen.append(fake.accepted.is_set())
+        return len(seen) > 5
     client.should_abort = should_abort
     try:
         assert client.move_to_joints(HOME, duration=5.0) is False
     finally:
         client.should_abort = None
-    assert seen[0] < 0.2 and len(seen) < 60     # 应答之前就在检查，成立之后不再等到时限
+    assert seen == [False] * 6                  # 应答之前就在检查，成立之后不再等下去
     assert fake.cancelled.wait(10.0)
 
 

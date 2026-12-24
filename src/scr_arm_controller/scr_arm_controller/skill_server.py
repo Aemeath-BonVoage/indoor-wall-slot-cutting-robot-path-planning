@@ -99,8 +99,8 @@ class SkillServer:
     def _run_motion(self, goal_handle, body, result):
         """执行一个运动类技能：互斥、取消、异常都在这里统一处理."""
         self._motion_goal = goal_handle
-        t0, why = self.skills.sim_now(), None
         try:
+            t0, why = self.skills.sim_now(), None
             try:
                 ok = self.skills.clear_blade()  # 上一次切割中途停下时先退刀
                 if ok:

@@ -136,7 +136,8 @@ def skills(offset, psi=lambda k: 0.0, limit=0.05, last_scan=1000, last_odom=1000
         arm_controller=arm, abort_requested=lambda: False, approach_joint3=-0.05,
         sim_now=lambda: 0.1 * arm.cycles, sleep_sim=arm.wait,
         estimator=SimpleNamespace(u_known=True),
-        align_cfg={'stale_wall_stop': 0.6, 'stale_abort': 2.0}, blade_in_wall=False,
+        align_cfg={'stale_odom_stop': 0.3, 'stale_wall_stop': 0.6, 'stale_abort': 2.0},
+        blade_in_wall=False,
         servo=SimpleNamespace(
             plane_beams=lambda: None, newest_scan=lambda: scans_seen[min(arm.cycles, last_scan)],
             wall_in_base=lambda s, _beams: ({'distance': 0.7, 'yaw_error': -psi(s.k)}, None)),
@@ -193,6 +194,8 @@ def test_cut_ends_when_the_base_can_no_longer_be_watched(lost, offset, psi, reas
     assert not cut(sk)
     assert 60 <= sk.arm_controller.stopped <= 62 and reason in sk.hold_fault()
     assert len(sk.arm_controller.moves) == 1
+    # 里程计中断时偏差停在旧值上，不能当作底盘已经停稳：等满 10 s 才重新测墙
+    assert (sk.arm_controller.cycles > 150) == (lost == 'last_odom')
 
 
 @pytest.mark.parametrize('offset, measured_after', [
