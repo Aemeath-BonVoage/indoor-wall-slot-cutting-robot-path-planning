@@ -170,6 +170,6 @@ In Chinese: [technical report](docs/report/README.md) ([PDF](docs/report/report.
 
 ## About
 
-The project started as an undergraduate graduation project on autonomous path planning for a robot that cuts conduit slots in indoor walls, and has been developed continuously since: ground-truth evaluation and reproducible experiments were added, fine alignment was rebuilt on visual servoing and state estimation, simulation-fidelity problems were corrected, and slot planning was extended into a complete pipeline that satisfies the slotting rules and is optimised and executed jointly over multiple stations.
+The project started as an undergraduate graduation project on autonomous path planning for a robot that cuts conduit slots in indoor walls, and has since been extended: ground-truth evaluation and reproducible experiments were added, fine alignment was rebuilt on visual servoing and state estimation, simulation-fidelity problems were corrected, and slot planning was turned into a complete pipeline that satisfies the slotting rules and is optimised and executed jointly over multiple stations.
 
 Released under the [MIT licence](LICENSE).
