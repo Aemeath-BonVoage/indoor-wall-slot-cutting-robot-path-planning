@@ -118,6 +118,8 @@ def run_metrics(run):
     dev = tip_deviation(trace)
     mag = np.hypot(dev[:, 0], dev[:, 1])
     on = ~np.isnan(mag)
+    if not on.any():        # 任务在机械臂到第一站动作之前就结束（导航、精对位或到站失败）
+        return out
     out.update(tip_peak_all_mm=float(mag[on].max()), yaw_peak_deg=float(np.abs(dev[on, 2]).max()))
     runs = cut_runs(trace)
     if not runs:            # 第一刀还没有下到深度就中止

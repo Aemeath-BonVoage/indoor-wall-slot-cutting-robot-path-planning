@@ -2,7 +2,7 @@
 # 带切割力的整墙切割试验的批量运行（逐个串行）。
 # 用法：source install/setup.bash && bash run_matrix.sh <规划: joint|rule> <种子> <配置名> [<配置名> ...]
 #   BAG=1 时同时录制 rosbag2 到 ~/scr_bags/cutting_force/<运行名>（仓库之外）
-# 运行名为 <配置名>_<规划>_s<种子>，结果在 runs/<运行名>/；已有 summary.yaml 的运行跳过。
+# 运行名为 <配置名>_<规划>_s<种子>，结果在 runs/<运行名>/；已有 summary.yaml 的运行（包括没有走完的）跳过。
 set -u
 cd "$(dirname "$0")"
 declare -A PLAN=(

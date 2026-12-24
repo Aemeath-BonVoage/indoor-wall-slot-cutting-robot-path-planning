@@ -3,7 +3,7 @@
 切割中的定点保持：过程耦合的线性分析、与 Gazebo 记录的对照（不需要 ROS / Gazebo）.
 
   python3 docs/experiments/cutting_force/incut.py [--jobs 2] [--seeds 6]
-      [--only timing|linear|gains|ensemble|replay|figures]
+      [--only timing|linear|gains|replay|period|contact|ensemble|figures]
 
 1. timing：由 runs/step 的外力阶跃试验辨识里程计采样到指令生效的延迟 → loop_timing.csv；
 2. linear：切削过程的阻尼 → incut_process.csv；刀具在墙外 / 墙内的极点、灵敏度峰值、相位与
@@ -16,7 +16,9 @@
 4. ensemble：横槽进给开始后刀尖偏移的平均响应，阻尼正弦拟合出周期与阻尼比，与线性预测
    对比 → incut_ensemble.csv、incut_ensemble_trace.csv；站轨迹时长与 Gazebo 日志的核对 →
    incut_schedule.csv；
-5. figures：fig_incut_linear、fig_incut_ensemble、fig_incut_replay（只读取上面的 CSV 与 runs/）。
+5. period：线性模型没有计入的因素各使周期变化多少 → incut_period.csv；contact：下刀结束后刀片
+   离开材料的时间，离线重放与 Gazebo 对照 → incut_contact.csv（约 1 min，3 进程）；
+6. figures：fig_incut_linear、fig_incut_ensemble、fig_incut_replay（只读取上面的 CSV 与 runs/）。
 
 模型参数全部取自运行时代码、URDF 与插件默认值；延迟由步骤 1 的阶跃试验给出。没有任何参数
 用切割试验的数据调整过。全部步骤约 25 min（2 进程，其中重放占绝大部分）。
@@ -75,10 +77,13 @@ VARIANTS = {                # 名称 → (改动, 适用的配置)
     'late_100ms': (dict(engage_delay=0.1), (FF,)),
     # 不设进给缓升与接触点停顿，对应 Gazebo 的 dob_f5.5_step
     'no_ramp': (dict(ramp=0.0, split=False), ('dob_f5.5',)),
+    # 改正后的切削力规则（第 12.6、12.7 节）与合并的摩擦上限（第 13 节，μ = 0.3），
+    # 与 Gazebo 的 dob_contact 相同
+    'contact': (dict(contact=True), ('dob_f5.5',)),
 }
-RESPONSES = ('base', 'rigid_arm')       # 另存横槽平均响应的变体（ensemble 使用）
+RESPONSES = ('base', 'rigid_arm', 'contact')    # 另存横槽平均响应的变体（ensemble 使用）
 # 各变体对照的 Gazebo 配置（默认与自身同名）
-COUNTERPART = {('dob_f5.5', 'no_ramp'): 'dob_f5.5_step'}
+COUNTERPART = {('dob_f5.5', 'no_ramp'): 'dob_f5.5_step', ('dob_f5.5', 'contact'): 'dob_contact'}
 
 
 def write_csv(name, rows):
@@ -443,6 +448,10 @@ def replay(config, plan, seed, variant='base', noise=True):
     """离线重放一次整墙运行，返回 simulate_wall 的记录."""
     name, feed = CONFIG[config]
     kw = VARIANTS[variant][0]
+    if kw.get('contact'):
+        import friction_limit as fl         # 它引用本文件，所以在这里引入
+        jobs, hold, ff, plant = fl.setup('mu0.3', seed, True, name)
+        return ps.simulate_wall(jobs, hold, ps.SlotCut(ps.PluginInhomogeneity(seed)), plant, ff)
     one_tick = kw.get('one_tick', False)
     jobs = ps.station_jobs(load_plan(plan), feed, ramp=kw.get('ramp', RAMP),
                            split=kw.get('split', True))
@@ -535,8 +544,8 @@ def replay_all(pool, seeds, only=()):
     rows = [x for q in pool.map(gazebo_cuts, runs) for x in q]
     cases = [(c, 'joint', s, 'base') for c in CONFIG for s in range(1, seeds + 1)]
     cases += [('dobff_f5.5', 'rule', s, 'base') for s in (1, 2)]
-    cases += [(c, 'joint', s, v) for v, (_, configs) in VARIANTS.items()
-              for c in configs for s in (1, 2)]
+    cases += [(c, 'joint', s, v) for v, (_, configs) in VARIANTS.items() for c in configs
+              for s in (range(1, seeds + 1) if v == 'contact' else (1, 2))]
     if only:
         cases = [c for c in cases if c[3] in only]
         rows += [x for x in read_rows('incut_cuts.csv')
@@ -548,6 +557,7 @@ def replay_all(pool, seeds, only=()):
            for k, (d, x) in enumerate(resp)]
     if only:
         ens += [x for x in read_rows('incut_responses.csv') if x['variant'] not in only]
+        ens = [{k: x.get(k, '') for k in max(ens, key=len)} for x in ens]
     rows += [x for q, _, _ in out for x in q]
     write_csv('incut_cuts.csv', ordered(rows))
     write_csv('incut_responses.csv', ordered(ens))
@@ -628,8 +638,10 @@ def gazebo_responses(run):
 class DampedSine:
     """y = c + e^{−ζω₀t}(a·cos ω_d t + b·sin ω_d t)：对 (f₀, ζ) 网格搜索，其余参数线性最小二乘."""
 
+    F, Z = np.arange(0.06, 0.4005, 0.002), np.arange(0.02, 0.801, 0.01)      # 搜索网格
+
     def __init__(self, t):
-        self.f, self.z = np.arange(0.06, 0.4005, 0.002), np.arange(0.02, 0.801, 0.01)
+        self.f, self.z = self.F, self.Z
         self.grid = [(f, z) for f in self.f for z in self.z]
         w = np.array([[2 * math.pi * f, z] for f, z in self.grid])
         tt = t - t[0]
@@ -678,8 +690,9 @@ def ensemble():
         offline.setdefault((x['config'], x['variant'], int(x['seed'])), []).append(
             (float(x['duration_s']), y))
     g = np.arange(0.0, 20.0, 0.1)
-    for cfg in ('dob_f5.5', 'dob_f8.8'):
-        feed = CONFIG[cfg][1]
+    for cfg, base in (('dob_f5.5', 'dob_f5.5'), ('dob_f8.8', 'dob_f8.8'),
+                      ('dob_contact', 'dob_f5.5')):
+        feed = CONFIG[base][1]
         # 一刀时长 = 长度 / 进给 + 进给建立 + 切完等待
         need = MIN_LENGTH / feed + RAMP + 1.0
         window = (g >= FIT_START) & (g <= MIN_LENGTH / feed)
@@ -690,11 +703,13 @@ def ensemble():
         gz = {s: [y for d, y in gazebo_responses(f'{cfg}_joint_s{s}') if d >= need]
               for s in (1, 2)}
         off, rigid = ({s: [y for d, y in q if d >= need] for (c, v, s), q in offline.items()
-                       if c == cfg and v == var} for var in RESPONSES)
+                       if c == base and v == var}
+                      for var in ('contact' if cfg == 'dob_contact' else 'base', 'rigid_arm'))
         sets = [('gazebo', '1', gz[1]), ('gazebo', '2', gz[2]), ('gazebo', '1 2', gz[1] + gz[2]),
                 ('offline replay', '1 2', off[1] + off[2]),
-                ('offline replay', ' '.join(map(str, sorted(off))), sum(off.values(), [])),
-                ('offline replay, rigid arm', '1 2', rigid[1] + rigid[2])]
+                ('offline replay', ' '.join(map(str, sorted(off))), sum(off.values(), []))]
+        if cfg == base:
+            sets.append(('offline replay, rigid arm', '1 2', rigid[1] + rigid[2]))
         rows.append(dict(config=cfg, source='linear model', seeds='', cuts='', freq_hz=r(pred[0]),
                          period_s=r(1 / pred[0], 2), ringing_period_s=ringing_period(*pred),
                          damping=r(pred[1])))
@@ -729,7 +744,130 @@ def ensemble():
 
 
 # ---------------------------------------------------------------------------
-# 5. 图
+# 5. 线性模型的周期为什么偏短：逐项加上线性模型没有计入的因素，都不含随机起伏
+# ---------------------------------------------------------------------------
+class FineSine(DampedSine):
+    """频率步长 0.0005 Hz（周期约 0.02 s）；没有随机起伏的响应可以分辨到这一步."""
+
+    F, Z = np.arange(0.135, 0.1655, 0.0005), np.arange(0.12, 0.40, 0.01)
+
+
+def fit_window(feed):
+    g = np.arange(0.0, 20.0, 0.1)
+    return g, (g >= FIT_START) & (g <= MIN_LENGTH / feed)
+
+
+def linear_response(blade_y, feed=0.0055, ys=(0.06, 0.03, 0.0, -0.03, -0.06)):
+    """线性回路对进给建立（RAMP 秒）的刀尖偏移（mm，10 Hz）；blade_y(t)：刀片相对底盘中线的位置."""
+    loops = [ps.NumericLoop('DOB', feed=feed, tool_y=y) for y in ys]
+    # NumericLoop 的刀具向右（−y）进给；幅值只影响大小，不影响拟合出的周期与阻尼比
+    load = np.array(cf.cut_wrench(cf.BladeParams(), ps.PF, cf.SLOT_DEPTH, feed, 'horizontal',
+                                  1).planar)[1:]
+    F, E, n = [h.matrix() for h in loops], [h.E for h in loops], len(loops[0].A)
+    x, out = np.zeros(len(F[0])), []
+    tip = np.array([1.0, ps.PF.tool_tip(cf.SLOT_DEPTH)[0]])
+    for k in range(int(20.0 / T)):
+        out.append(1e3 * tip @ x[:2])
+        i = np.interp(-blade_y(k * T), -np.array(ys), np.arange(len(ys)))
+        a = min(int(i), len(ys) - 2)
+        q = i - a
+        x = ((1 - q) * F[a] + q * F[a + 1]) @ x
+        x[:n] += ((1 - q) * E[a] + q * E[a + 1]) @ (min(k * T / RAMP, 1.0) ** 0.75 * load)
+    return np.interp(np.arange(0.0, 20.0, 0.1), np.arange(len(out)) * T, out)
+
+
+def _quiet_replay(args):
+    """两站横槽的重放，没有随机起伏；contact：切深随底盘的偏移变化（改正后的规则）."""
+    import friction_limit as fl
+    contact, ff = args
+    jobs, hold, _, plant = fl.setup('mu0.3', 1, True, 'DOB')
+    jobs = [j for j in jobs if any(s.kind == 'cut' and abs(s.q1[1] - s.q0[1]) > MIN_LENGTH
+                                   for s in j.traj.segments)][:2]
+    cut = ps.SlotCut(None) if contact else ps.CoupledCut(None, fixed_rotation=True)
+    out = [feed_response(rec, sp) for rec in ps.simulate_wall(jobs, hold, cut, plant, ff)
+           for sp in cut_spans(rec) if sp[3] == 'h' and sp[2] - sp[1] >= MIN_LENGTH / 0.0055 + 3.0]
+    return np.mean(out, axis=0)
+
+
+def period_sources(pool):
+    feed = 0.0055
+    g, w = fit_window(feed)
+    fitter = FineSine(g[w])
+    side = 0.06                         # 刀片从一侧 60 mm 走到另一侧
+    cases = [('linear model, blade on the centreline', linear_response(lambda t: 0.0)),
+             ('linear model, blade crossing the base',
+              linear_response(lambda t: side - feed * max(t - RAMP / 2, 0.0)))]
+    names = {(False, 0.0): 'replay, planned depth', (True, 0.0): 'replay, depth follows the base',
+             (True, 0.95): 'replay, depth follows the base, 95 % feedforward'}
+    cases += zip(names.values(), pool.map(_quiet_replay, names, chunksize=1))
+    rows = []
+    for name, y in cases:
+        f, z, r2 = fitter.fit(y[w])
+        rows.append(dict(case=name, period_s=r(1 / f[0], 2), damping=r(z[0], 2), r2=r(r2[0], 4),
+                         amplitude_mm=r(np.ptp(y[w]) / 2, 2)))
+        print(rows[-1], flush=True)
+    write_csv('incut_period.csv', rows)
+
+
+CONTACT_SPAN = (-1.2, 4.0)      # s，以进给开始为零点：下刀末段到进给建立之后
+
+
+def _contact_case(args):
+    """→ (各刀不受力的时间 s, 各刀 joint2 横向偏差的标准差 µm, 各长刀的平均偏移响应)."""
+    source, seed = args
+    free, arm, resp = [], [], []
+
+    def add(t0, tf, force, ta, dev):
+        k = (tf > t0 + CONTACT_SPAN[0]) & (tf < t0 + CONTACT_SPAN[1])
+        free.append(np.diff(tf[k], append=tf[k][-1])[force[k] < 0.05].sum())
+        arm.append(dev[(ta > t0 + CONTACT_SPAN[0]) & (ta < t0 + CONTACT_SPAN[1])].std())
+
+    if source == 'gazebo':
+        run = f'dob_contact_joint_s{seed}'
+        trace, wrench, joints = (sm.read_csv(os.path.join(HERE, 'runs', run, f + '.csv'))
+                                 for f in ('tool_trace', 'wrench', 'arm_state'))
+        t, tf, fx, fy, ta, act, ref = (np.array([float(x[k]) for x in q]) for q, k in (
+            (trace, 't'), (wrench, 't'), (wrench, 'fx'), (wrench, 'fy'), (joints, 't'),
+            (joints, 'act_joint2'), (joints, 'ref_joint2')))
+        for _, a, _, o in sm.cut_runs(trace):
+            if o == 'h':
+                add(t[a], tf, np.hypot(fx, fy), ta, 1e6 * (act - ref))
+        resp = gazebo_responses(run)
+    else:
+        import friction_limit as fl
+        jobs, hold, ff, plant = fl.setup('mu0.3', seed, True, 'DOB')
+        cut = ps.SlotCut(ps.PluginInhomogeneity(seed), arm_motion='rigid' not in source)
+        for rec in ps.simulate_wall(jobs, hold, cut, plant, ff):
+            for span in cut_spans(rec):
+                if span[3] == 'h':
+                    add(span[1], rec['t'], np.hypot(rec['fx'], rec['fy']), rec['t'], rec['arm'])
+                    resp.append((span[2] - span[1], feed_response(rec, span)))
+    need = MIN_LENGTH / 0.0055 + RAMP + 1.0
+    return free, arm, np.mean([y for d, y in resp if d >= need], axis=0)
+
+
+def contact_loss(pool):
+    cases = [(source, seed) for source in ('gazebo', 'offline replay', 'offline replay, rigid arm')
+             for seed in (1, 2)]
+    g, results = np.arange(0.0, 20.0, 0.1), pool.map(_contact_case, cases, chunksize=1)
+    rows, k = [], (g >= 0.5) & (g <= 15.0)
+    for (source, seed), (free, arm, y) in zip(cases, results):
+        ref = results[seed - 1][2]                      # 同种子的 Gazebo 运行
+        lags = np.arange(-1.0, 1.01, 0.05)
+        rms = [math.sqrt(np.mean((np.interp(g[k] + s, g, y) - ref[k]) ** 2)) for s in lags]
+        i = int(np.argmin(rms))
+        rows.append(dict(source=source, seed=seed, cuts=len(free),
+                         cuts_losing_contact=sum(x > 0.05 for x in free),
+                         force_free_s=r(sum(free), 2), joint2_std_um=r(np.mean(arm), 1),
+                         lowest_mm=r(np.nanmin(y), 2), lowest_at_s=r(g[np.nanargmin(y)], 1),
+                         lag_s=r(lags[i], 2) + 0.0, rms_mm=r(rms[len(lags) // 2], 2),
+                         rms_shifted_mm=r(rms[i], 2)))
+        print(rows[-1], flush=True)
+    write_csv('incut_contact.csv', rows)
+
+
+# ---------------------------------------------------------------------------
+# 6. 图
 # ---------------------------------------------------------------------------
 def figures():
     import figstyle as fs
@@ -779,9 +917,9 @@ def figures():
                          'Fast mode vs. force-model filter'])
     fs.save(fig, os.path.join(HERE, 'fig_incut_linear.png'))
 
-    fig, ax = fs.subplots(1, 2, width='double', height=2.3)
+    fig, ax = fs.subplots(1, 3, width='double', height=2.3)
     trace, fits = read_rows('incut_ensemble_trace.csv'), read_rows('incut_ensemble.csv')
-    for a, cfg in zip(ax, ('dob_f5.5', 'dob_f8.8')):
+    for a, cfg in zip(ax, ('dob_f5.5', 'dob_f8.8', 'dob_contact')):
         q = [x for x in trace if x['config'] == cfg]
         t, y, e, s = (np.array([float(x[k]) for x in q])
                       for k in ('t_s', 'gazebo_mm', 'gazebo_sem_mm', 'offline_mm'))
@@ -797,10 +935,11 @@ def figures():
                **fs.line('baseline'))
         a.axhline(0.0, color=fs.GREY, lw=0.4)
         a.set_xlabel(fs.label('Time since feed start', 's'))
-        a.set_ylabel(fs.label('Tip deviation along the feed', 'mm'))
-        a.set_ylim(-7.5, 7.0)
+        a.set_ylim(-7.5, 9.0)
         a.legend(loc='upper right')
-    fs.panel_labels(ax, ['Observer hold, 5.5 mm/s', 'Observer hold, 8.8 mm/s'])
+    ax[0].set_ylabel(fs.label('Tip deviation along the feed', 'mm'))
+    fs.panel_labels(ax, ['Observer, 5.5 mm/s', 'Observer, 8.8 mm/s',
+                         'Observer, 5.5 mm/s, corrected force'])
     fs.save(fig, os.path.join(HERE, 'fig_incut_ensemble.png'))
     replay_figure(fs)
 
@@ -864,7 +1003,8 @@ def station_cut_start():
 def main():
     ap = argparse.ArgumentParser(description=__doc__.strip().split('\n')[0])
     ap.add_argument('--only', default='',
-                    help='timing | linear | gains | replay | ensemble | figures')
+                    help='timing | linear | gains | replay | period | contact | ensemble |'
+                         ' figures')
     ap.add_argument('--jobs', type=int, default=2)
     ap.add_argument('--seeds', type=int, default=6, help='离线重放的种子数（1、2 与 Gazebo 配对）')
     ap.add_argument('--variants', nargs='*', default=[], help='只重放这些变体（与 --only replay 合用）')
@@ -878,6 +1018,10 @@ def main():
             gains(pool)
         if args.only in ('', 'replay'):
             replay_all(pool, args.seeds, args.variants)
+        if args.only in ('', 'period'):
+            period_sources(pool)
+        if args.only in ('', 'contact'):
+            contact_loss(pool)
     if args.only in ('', 'ensemble'):
         ensemble()
     if args.only in ('', 'figures'):

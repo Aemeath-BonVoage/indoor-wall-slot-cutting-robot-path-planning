@@ -6,6 +6,8 @@
                                          #（3 进程约 10 min；已有的行不重算）
   python3 hold_baselines.py --gains      # 观测器的带宽、延迟拍数与速度环增益（第 12.3 节末）
                                          # → hold_gains.csv（3 进程约 8 min；已有的行不重算）
+  python3 hold_baselines.py --materials  # 三种材料各按自己的进给上限切第一个有横槽的停靠站
+                                         # → hold_materials.csv（3 进程约 0.5 min）
   python3 hold_baselines.py              # 与 Gazebo 运行对照 → hold_baselines_gazebo.csv、
                                          # hold_baselines_gazebo_cuts.csv、fig_hold_baselines.png
 
@@ -150,6 +152,40 @@ def replay_gains(case):
     return out
 
 
+def replay_material(case):
+    """一种材料按静力学进给上限（第 11 节）切一站；force_free_pct：匀速进给期间刀片不受力的时间占比."""
+    material, name, k = case
+    blade = cf.BladeParams.for_material(material)
+    feed = cf.feed_limit(blade, power_fraction=0.67, mu=0.3, friction_margin=1.5).feed
+    plunge = cf.max_plunge_rate(blade, cf.SLOT_DEPTH, 0.67 * blade.spindle_power)
+    jobs = ps.station_jobs(ic.load_plan('joint'), feed, plunge=plunge, ramp=ic.RAMP,
+                           fixed_rotation=True)
+    job = next(j for j in jobs if any(s.kind == 'cut' and abs(s.q1[1] - s.q0[1]) > ic.MIN_LENGTH
+                                      for s in j.traj.segments))
+    _, hold, _, plant = fl.setup('mu0.3', 1, True, 'P' if k else name)
+    cut = (Cut if k else ps.SlotCut)(ps.PluginInhomogeneity(1), blade=blade, arm_motion=not k)
+    if k:
+        plant = LockedPlant(k, 0.3)
+    rec, = ps.simulate_wall([job], hold, cut, plant)
+    spans = [sp for sp in ic.cut_spans(rec) if sp[3] == 'h']
+    cuts = [x for x in ic.cut_rows(rec['t'], rec['along'], rec['into'], ic.cut_spans(rec))
+            if x['orientation'] == 'h']
+    steady = np.zeros(len(rec['t']), bool)
+    for _, t0, t1, _ in spans:          # 去掉进给建立与减速（短的一刀各去掉四分之一）
+        edge = min(1.5 * ic.RAMP, 0.25 * (t1 - t0))
+        steady |= (rec['t'] > t0 + edge) & (rec['t'] < t1 - edge)
+    free = (rec['fx'] == 0.0) & (rec['fy'] == 0.0)
+    out = dict(material=material, feed_mm_s=round(1e3 * feed, 2),
+               plunge_mm_s=round(1e3 * plunge, 2), hold=name,
+               stiffness_n_m=f'{k:.0f}' if k else '', mu=0.3, seed=1, cuts=len(cuts),
+               peak_max_mm=round(max(float(x['peak_mm']) for x in cuts), 2),
+               rms_mm=ic.pooled(cuts)['rms_mm'],
+               force_free_pct=round(100.0 * free[steady].mean(), 1),
+               mz_mean_n_m=round(np.abs(rec['mz'][steady]).mean(), 2))
+    print(out, flush=True)
+    return out
+
+
 def summary(rows, **label):
     h = [x for x in rows if x['orientation'] == 'h']
     v = [float(x['peak_mm']) for x in rows if x['orientation'] == 'v']
@@ -168,6 +204,8 @@ def gazebo():
                 continue
             label = dict(source='gazebo', rule=RULE, hold=name, mu=0.3, seed=int(d[-1]))
             c = ic.gazebo_cuts(os.path.basename(d))
+            if {x['orientation'] for x in c} != {'h', 'v'}:     # 横槽、竖槽都没有切完：不参与比较
+                continue
             rows.append(summary(c, **label))
             cuts += [dict(x, **label) for x in c]
     return rows, cuts
@@ -234,6 +272,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.strip().split('\n')[0])
     ap.add_argument('--replay', action='store_true')
     ap.add_argument('--gains', action='store_true')
+    ap.add_argument('--materials', action='store_true')
     ap.add_argument('--jobs', type=int, default=3)
     args = ap.parse_args()
     if args.gains:
@@ -250,6 +289,13 @@ def main():
         done.update((gains_key(x), x) for x in new)
         rows = [done[case_key(c)] for c in cases]
         write('hold_gains.csv', rows, tuple(rows[0]))
+        return
+    if args.materials:
+        cases = [(m, n, k) for m in cf.MATERIALS
+                 for n, k in (('DOB', None), *(('locked', k) for k in STIFFNESS[:3]))]
+        with Pool(args.jobs) as pool:
+            rows = pool.map(replay_material, cases, chunksize=1)
+        write('hold_materials.csv', rows, tuple(rows[0]))
         return
     if args.replay:
         cases = [(n, None, 0.3, s) for n in LAWS for s in SEEDS]

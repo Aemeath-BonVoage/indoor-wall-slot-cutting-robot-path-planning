@@ -38,7 +38,7 @@ RAMP_TIME = 4.0
 CTRL = ['P', 'P+FF', 'PI', 'PID', 'DOB', 'DOB+FF']
 ROLE = {'P': 'baseline', 'P+FF': 'neutral', 'PI': 'alt2', 'PID': 'alt', 'DOB': 'proposed',
         'DOB+FF': 'alt3', 'LQG': 'alt4'}
-LABEL = {'P': 'P (current hold)', 'P+FF': 'P + feedforward', 'PI': 'PI', 'PID': 'PID',
+LABEL = {'P': 'P (original hold)', 'P+FF': 'P + feedforward', 'PI': 'PI', 'PID': 'PID',
          'DOB': 'DOB', 'DOB+FF': 'DOB + feedforward', 'LQG': 'LQG'}
 
 

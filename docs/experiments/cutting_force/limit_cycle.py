@@ -50,7 +50,8 @@ DESIGNS = {'DOB 40/1': ('DOB', dict(omega_o=40.0)), 'DOB 30/1': ('DOB', dict(ome
            'PID': ('PID', {}), 'P': ('P', {})}
 GRID = np.arange(-17.0, 4.01, 0.25)                 # 相对进给开始的时刻（s）
 SEEDS = (1, 2)
-RULES = ('follows feed', 'fixed rotation')          # 切削力规则：原来的，改正后的
+RULES = ('follows feed', 'fixed rotation')          # 描述函数用的切削力规则：原来的，转向不变
+RECORDS = ('follows feed', 'slot contact')          # 重放与 Gazebo 的规则：原来的，两处都改正
 FAST = 2.0                                          # 只看高于它的振荡模态（Hz）
 FLOOR = 0.01                                        # 图 (c) 中小于它的幅值画在它上面（mm）
 
@@ -160,19 +161,20 @@ def trace_amplitude(t, along, spans):
 
 
 def replay(job):
-    case, seed, omega, fixed = job
-    jobs, hold, ff, plant = fl.setup(case, seed, fixed, observer_bandwidth=omega)
-    cut = ps.CoupledCut(ps.PluginInhomogeneity(seed), fixed_rotation=fixed)
+    case, seed, omega, corrected = job
+    jobs, hold, ff, plant = fl.setup(case, seed, corrected, observer_bandwidth=omega)
+    cut = (ps.SlotCut if corrected else ps.CoupledCut)(ps.PluginInhomogeneity(seed))
     out = []
     for rec in ps.simulate_wall(jobs, hold, cut, plant, ff):
         out += trace_amplitude(rec['t'], rec['along'], ic.cut_spans(rec))
-    return ('offline', RULES[fixed], omega), out
+    return ('offline', RECORDS[corrected], omega), out
 
 
 def gazebo():
     """扰动观测器加前馈的带力运行（摩擦上限已知或不设上限的各次）→ {(来源, 规则, ω_o): 各刀}."""
     out = {}
-    for fixed, cases in ((False, ('dobff_f5.5', 'mu0.6', 'mu0.3')), (True, ('dobff_contact',))):
+    for corrected, cases in ((False, ('dobff_f5.5', 'mu0.6', 'mu0.3')),
+                             (True, ('dobff_contact',))):
         for c in cases:
             for d in sorted(glob.glob(os.path.join(HERE, 'runs', f'{c}_joint_s[0-9]'))):
                 if not glob.glob(os.path.join(d, 'tool_trace.csv*')):
@@ -181,7 +183,7 @@ def gazebo():
                 trace = sm.read_csv(os.path.join(d, 'tool_trace.csv'))
                 tt = [float(x['t']) for x in trace]
                 spans = [(st, tt[a], tt[b - 1], o) for st, a, b, o in sm.cut_runs(trace)]
-                key = ('gazebo', RULES[fixed], 40.0)
+                key = ('gazebo', RECORDS[corrected], 40.0)
                 out.setdefault(key, []).extend(trace_amplitude(t, along, spans))
                 print(ga.split_name(os.path.basename(d)), flush=True)
     return out
@@ -216,8 +218,8 @@ def predictions():
 def study(jobs):
     """描述函数的幅值方程、离线重放与 Gazebo 记录的逐时刻振荡幅值 → limit_cycle_traces.csv."""
     runs = {}
-    todo = [('mu0.6', s, w, fixed) for fixed, w in ((False, 40.0), (False, 30.0), (True, 40.0))
-            for s in SEEDS]
+    todo = [(case, s, w, corrected) for case, corrected, w in (
+        ('mu0.6', False, 40.0), ('mu0.6', False, 30.0), ('mu0.3', True, 40.0)) for s in SEEDS]
     curves = [(w, g) for w in (40, 30) for g in (0.75, 1.0, 1.25)]
     with Pool(jobs) as pool:
         solved = pool.starmap_async(envelope, [(f'DOB {w}/1', g) for w, g in curves], chunksize=1)
@@ -226,7 +228,7 @@ def study(jobs):
         solved = solved.get()
     rows = quartiles(gazebo()) + quartiles(runs)
     for (omega, g), y in zip(curves, solved):
-        rows += [dict(source='describing function', rule=RULES[0], omega_o=float(omega),
+        rows += [dict(source='describing function', rule=RECORDS[0], omega_o=float(omega),
                       material_gain=g, cuts='', t_s=round(t, 2), q25_mm='',
                       median_mm=round(v, 3), q75_mm='') for t, v in zip(GRID, y) if np.isfinite(v)]
     return rows
@@ -276,15 +278,15 @@ def figure():
              and float(r['omega_o']) == 40.0 and r['material_gain'] == str(gain)]
         return [np.array([float(r[k]) if r[k] else np.nan for r in x])
                 for k in ('t_s', 'median_mm', 'q25_mm', 'q75_mm')]
-    t, mid, _, _ = series('describing function', RULES[0], 1.0)
-    low, high = (series('describing function', RULES[0], g)[1] for g in (0.75, 1.25))
+    t, mid, _, _ = series('describing function', RECORDS[0], 1.0)
+    low, high = (series('describing function', RECORDS[0], g)[1] for g in (0.75, 1.25))
     n = min(len(low), len(mid), len(high))
     ax[2].fill_between(t[:n], low[:n], high[:n], color=fs.color('reference'), alpha=0.12, lw=0)
     ax[2].plot(t, mid, label='describing function', **fs.line('reference'))
-    for source, rule, role, name in (('offline', RULES[0], 'alt2', 'offline replay'),
-                                     ('gazebo', RULES[0], 'baseline', 'Gazebo'),
-                                     ('offline', RULES[1], 'alt4', 'offline, fixed rotation'),
-                                     ('gazebo', RULES[1], 'proposed', 'Gazebo, fixed rotation')):
+    for source, rule, role, name in (('offline', RECORDS[0], 'alt2', 'offline replay'),
+                                     ('gazebo', RECORDS[0], 'baseline', 'Gazebo'),
+                                     ('offline', RECORDS[1], 'alt4', 'offline, corrected'),
+                                     ('gazebo', RECORDS[1], 'proposed', 'Gazebo, corrected')):
         t, mid, q1, q3 = series(source, rule)
         if not len(t):
             continue

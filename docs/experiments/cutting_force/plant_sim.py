@@ -714,12 +714,12 @@ def simulate_wall(jobs, hold, cut, plant, ff=0.0, dead_time=DEAD_TIME, one_tick=
     记录：t（自轨迹起点）、along / into（刀尖沿墙向右 / 朝墙的偏移，mm，参考位姿取轨迹起点
     的真值）、yaw、fx fy mz（施加的力旋量）、exp_mz（名义）、feed（刀片相对墙面的进给）、
     cmd（偏航指令）、odom_error（里程计给出的沿墙刀尖偏移减真值，mm）、odom_into / odom_yaw（里程计
-    给出的朝墙偏移与朝向，mm、rad）。
+    给出的朝墙偏移与朝向，mm、rad）、arm（joint2 的横向偏差，µm）。
     """
     n_sub, n_dead = int(round(T / dt)), int(round(dead_time / dt))
     n_late = int(round(engage_delay / dt))
     keys = ('t', 'along', 'into', 'yaw', 'fx', 'fy', 'mz', 'exp_mz', 'feed', 'cmd', 'odom_error',
-            'odom_into', 'odom_yaw')
+            'odom_into', 'odom_yaw', 'arm')
     out = []
     for job in jobs:
         hold.reset()
@@ -748,7 +748,8 @@ def simulate_wall(jobs, hold, cut, plant, ff=0.0, dead_time=DEAD_TIME, one_tick=
                 along, into, yaw = tip_offset(ref, plant.pose)
                 seen = tip_offset(ref_odom, plant.odom)
                 rows.append((t + T, along * 1e3, into * 1e3, yaw, *w, nominal[2], cut.feed,
-                             cmd[2], (seen[0] - along) * 1e3, seen[1] * 1e3, seen[2]))
+                             cmd[2], (seen[0] - along) * 1e3, seen[1] * 1e3, seen[2],
+                             getattr(plant, 'arm_pos', 0.0) * 1e6))
         rec = dict(zip(keys, np.array(rows).T))
         rec['job'] = job
         out.append(rec)

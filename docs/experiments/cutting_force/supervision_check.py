@@ -2,8 +2,9 @@
 """
 底盘失去保持时，切割期间的监督在什么时候停下（离线，第 13.4 节）.
 
-  python3 supervision_check.py [--jobs 3]           # → supervision_check.csv（3 进程约 5 min）
-  python3 supervision_check.py --door [--jobs 3]    # → supervision_door.csv（3 进程约 3 min）
+  python3 supervision_check.py [--jobs 3]           # → supervision_check.csv（3 进程约 3 min）
+  python3 supervision_check.py --door [--jobs 3]    # → supervision_door.csv（3 进程约 5 min）
+  python3 supervision_check.py --gazebo             # runs/ 下已有的运行 → supervision_gazebo.csv
 
 联合规划 11 站，烧结砖，5.5 mm/s，μ = 0.3，切削力用改正后的规则（第 12.7 节），保持控制律为扰动观测器
 + 70 % 前馈。运行时的监督 HoldSupervisor 逐周期处理里程计（50 Hz）与带噪声的激光（10 Hz；离墙距离
@@ -17,9 +18,14 @@
 --door：墙上有退进 recess 米的门扇，边缘在机器人左侧 edge 米处。底盘停住 60 s（监督不应动作）、以
 3 mm/s 向后打滑、以 0.3°/s 转动三种情形，逐帧合成激光（10 mm 噪声，一圈 360 束），按执行时的做法选出
 光束、拟合并监督（fit = fixed beams）；底盘停住时另按“每帧各自挑选内点”算一遍（per frame）作对照。
+
+--gazebo：读取被推一下（push_contact）与轮子打滑（wheels_contact）的运行，中止过的停靠站每次到站一行：
+停在哪一刀的哪一步、停下时与此后刀尖的真实位移（真值，以这次到站时的位姿为零）、重切是否完成。
 """
 import argparse
 import csv
+import glob
+from itertools import groupby
 import math
 from multiprocessing import Pool
 import os
@@ -33,6 +39,7 @@ sys.path.insert(0, HERE)
 import friction_limit as fl  # noqa: E402
 import incut as ic  # noqa: E402
 import plant_sim as ps  # noqa: E402
+import station_metrics as sm  # noqa: E402
 from scr_arm_controller.hold_supervision import HoldSupervisor  # noqa: E402
 from scr_arm_controller.visual_servo import fit_wall, plane_beams  # noqa: E402
 
@@ -165,7 +172,15 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.strip().split('\n')[0])
     ap.add_argument('--jobs', type=int, default=3)
     ap.add_argument('--door', action='store_true', help='旁边有门扇时的误停与漏检')
+    ap.add_argument('--gazebo', action='store_true', help='由 runs/ 下已有的运行整理中止的记录')
     args = ap.parse_args()
+    if args.gazebo:
+        rows = [r for c in ('push_contact', 'wheels_contact')
+                for p in sorted(glob.glob(os.path.join(HERE, 'runs', f'{c}_joint_s[0-9]')))
+                if os.path.exists(os.path.join(p, 'summary.yaml')) for r in recorded(p)]
+        for r in rows:
+            print(r)
+        return write('supervision_gazebo.csv', RECORDED, rows)
     with Pool(args.jobs) as pool:
         if args.door:
             kinds = [(m, 'fixed beams') for m in MOTIONS] + [('held', 'per frame')]
@@ -181,6 +196,61 @@ def main():
         out = pool.map(run, [(k, s) for k in ('slip', 'push', 'rigid') for s in (1, 2)],
                        chunksize=1)
     write('supervision_check.csv', FIELDS, [r for rows in out for r in rows])
+
+
+REASONS = {'被推离': 'pushed away', '打滑': 'slip', '中断': 'no data'}
+RECORDED = ('run', 'station', 'attempt', 'arrival_standoff_mm', 'stopped', 'reason', 'cut', 'step',
+            'step_time_s', 'tip_along_mm', 'tip_into_mm', 'heading_deg', 'tip_max_mm')
+
+
+def recorded(path):
+    """一次运行 → 中止过的停靠站每次到站一行；step_time_s 从这一刀接触墙面（下刀）或进给开始算起."""
+    trace = sm.read_csv(os.path.join(path, 'tool_trace.csv'))
+    w = sm.read_csv(os.path.join(path, 'wrench.csv'))
+    t_w = [float(x['t']) for x in w]
+    engaged = [any(float(x[f'expected_{k}']) for k in ('fx', 'fy', 'mz')) for x in w]
+    with open(os.path.join(path, 'task_layer.log'), encoding='utf-8') as f:
+        faults = [next(v for k, v in REASONS.items() if k in line)
+                  for line in f if '中止切割并退刀' in line]
+    rows, attempts = [], {}
+    for station, group in groupby(trace, key=lambda x: int(x['station'])):
+        group = list(group)
+        steps = [(k, list(g)) for k, g in groupby(group, key=lambda x: x['phase'])]
+        names = [k for k, _ in steps]
+        if station < 0 or 'move' not in names:
+            continue
+        first = steps[names.index('move')][1][0]
+        t = np.array([float(x['t']) for x in group])
+        u, d, yaw = (np.array([float(x[k]) - float(first[k]) for x in group])
+                     for k in ('base_u', 'base_d', 'base_yaw'))
+        along, into = 1e3 * (u - TIP_X * yaw), -1e3 * d
+        attempts[station] = attempts.get(station, 0) + 1
+        row = dict(run=os.path.basename(path), station=station, attempt=attempts[station],
+                   arrival_standoff_mm=round(1e3 * (float(first['base_d']) - 0.7), 2), stopped=0)
+        inside = np.isin([x['phase'] for x in group], ('move', 'cut'))
+        # 退刀与重新测墙期间阶段为 idle；正常结束时这一段只有一两个样本
+        last = steps[-1][1]
+        if names[-1] == 'idle' and float(last[-1]['t']) - float(last[0]['t']) > 1.0:
+            k = len(group) - len(last)
+            cuts = names.count('cut')
+            step, begin = 'feed', float(steps[-2][1][0]['t'])
+            if names[-2] == 'move':
+                step, cuts = 'plunge', cuts + 1
+                j = int(np.searchsorted(t_w, t[k]))
+                while j > 0 and not engaged[j]:
+                    j -= 1
+                while j > 0 and engaged[j]:
+                    j -= 1
+                begin = t_w[j]
+            row.update(stopped=1, reason=faults.pop(0), cut=cuts, step=step,
+                       step_time_s=round(t[k] - begin, 1), tip_along_mm=round(along[k], 1),
+                       tip_into_mm=round(into[k], 1), heading_deg=round(math.degrees(yaw[k]), 2))
+            inside[:] = True
+        row['tip_max_mm'] = round(float(np.hypot(along, into)[inside].max()), 1)
+        rows.append(row)
+    assert not faults, faults
+    stopped = {r['station'] for r in rows if r['stopped']}
+    return [r for r in rows if r['station'] in stopped]
 
 
 def write(name, fields, rows):

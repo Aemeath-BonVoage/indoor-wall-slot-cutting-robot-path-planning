@@ -122,6 +122,8 @@ def read(name):
 def archived(job):
     """同一条件按原规则的结果；没有算过时为空."""
     _, group, case, name, omega, k_in, tau, seed = job
+    if group == 'tau' and not os.path.exists(os.path.join(HERE, 'force_rule.csv')):
+        return {}                               # 从头计算：原规则的结果由 replay() 现算
     if group == 'tau':
         r = [{k: x[f'before_{k}'] for k in METRICS} for x in read('force_rule.csv')
              if x['group'] == group and float(x['tau_s']) == tau and int(x['seed']) == seed]
