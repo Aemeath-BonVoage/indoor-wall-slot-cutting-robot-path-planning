@@ -2,7 +2,7 @@
 """
 处理器繁忙时传感器数据接入的对照（第 11 节）：同一短任务在同样的额外负载下反复启动.
 
-  bash run_intake.sh 2 0 9 before=~/scr_before_ws after=~/colcon_ws one_thread=~/scr_one_thread_ws
+  bash run_intake.sh 2 0 9 before=<工作空间> after=<…> one_thread=<…>   # 重建方法见 README 第 11 节
   python3 intake_load.py --summary runs/intake     # → intake_load.csv、fig_intake_load.{png,pdf}
 
 三个版本：before 修正前的代码（只在日志中加了一行滞后统计）；after 当前代码；one_thread 当前

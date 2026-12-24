@@ -518,6 +518,18 @@ python3 hold_switching.py                                          # 间隔来�
 - **负载并不恒定。** 桌面程序同时在运行，占用随时间变化（一次测量约半个核）：修改前的滞后在第 1、2、4 轮为 876–1050 ms，其余各轮为 195–442 ms。三个版本轮流启动，同一轮内条件相近；按轮配对时，10 轮的滞后都减小（Wilcoxon，p = 0.002）。滞后的绝对值只对应这台机器当时的负载。
 - **修改前的滞后只会偏低。** 那一版的节点时钟每 100 ms 才前进一次，按它算出的滞后最多少算 100 ms，不会多算。
 
+三个版本由提交与补丁重建（“当前代码”是当时的提交 `5395c58`；[`intake_before.patch`](intake_before.patch) 只加日志中的滞后统计，[`intake_one_thread.patch`](intake_one_thread.patch) 只把接收放回技能节点并把里程计队列改回 50 条），各自在单独的工作空间编译：
+
+```bash
+cd docs/experiments/execution_issues
+git worktree add --detach ~/scr_before_ws 99e915b && git -C ~/scr_before_ws apply $PWD/intake_before.patch
+git worktree add --detach ~/scr_one_thread_ws 5395c58 && git -C ~/scr_one_thread_ws apply $PWD/intake_one_thread.patch
+git worktree add --detach ~/scr_after_ws 5395c58
+for v in before one_thread after; do (cd ~/scr_${v}_ws && colcon build --symlink-install); done
+bash run_intake.sh 2 0 9 before=~/scr_before_ws after=~/scr_after_ws one_thread=~/scr_one_thread_ws   # 30 次启动，约 75 min
+python3 intake_load.py --summary runs/intake     # → intake_load.csv、fig_intake_load.{png,pdf}
+```
+
 ## 12. 任务进程的处理器占用
 
 本节在第 11 节之后补充。运行中技能服务器一个进程平均占用 2.7–2.9 个核（`strafe` 墙、六个标记，3 次运行，8 核机器），其中 67 % 是 NumPy 所带 OpenBLAS 的 7 个工作线程，时间主要花在内核态，即没有工作时的自旋等待。

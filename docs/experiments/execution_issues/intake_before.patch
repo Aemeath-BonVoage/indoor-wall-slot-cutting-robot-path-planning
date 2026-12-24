@@ -1,0 +1,51 @@
+diff --git a/src/scr_arm_controller/scr_arm_controller/task_skills.py b/src/scr_arm_controller/scr_arm_controller/task_skills.py
+index a71af98..c013f50 100644
+--- a/src/scr_arm_controller/scr_arm_controller/task_skills.py
++++ b/src/scr_arm_controller/scr_arm_controller/task_skills.py
+@@ -602,6 +602,8 @@ class CuttingSkills(Node):
+         ctrl.reset()
+         monitor.reset()
+         t0 = self.get_clock().now().nanoseconds * 1e-9
++        est.lag = [0, 0, 0.0]
++        first = len(self.align_trace)
+         X, it, holding, t_prev = None, 0, False, None
+         while rclpy.ok() and not self.abort_requested():
+             now = self.get_clock().now().nanoseconds * 1e-9
+@@ -643,6 +645,11 @@ class CuttingSkills(Node):
+                              f'{errs[1] * 1000:+.2f} mm、朝向 {math.degrees(errs[2]):+.3f}°，'
+                              f'σ = ({sig[0] * 1000:.2f} mm, {sig[1] * 1000:.2f} mm, '
+                              f'{math.degrees(sig[2]):.3f}°)，用时 {now - t0:.1f} s')
++                    n, late, worst = est.lag
++                    used = sum(bool(r[-1]) for r in self.align_trace[first:])
++                    log.info(f'里程计滞后：{n} 个周期，超过 100 ms 的 {late} 个，最大 {worst * 1000:.0f} ms；'
++                             f'墙面更新 {used} 次，历时 '
++                             f'{self.get_clock().now().nanoseconds * 1e-9 - t0:.1f} s')
+                     est.flush_map()
+                     return True, X
+                 cmd.linear.x, cmd.linear.y, cmd.angular.z = ctrl.command(X, target)
+@@ -663,6 +670,11 @@ class CuttingSkills(Node):
+             it += 1
+             self.sleep_sim(period)
+         self.stop_robot()
++        n, late, worst = est.lag
++        used = sum(bool(r[-1]) for r in self.align_trace[first:])
++        log.info(f'里程计滞后：{n} 个周期，超过 100 ms 的 {late} 个，最大 {worst * 1000:.0f} ms；'
++                 f'墙面更新 {used} 次，历时 '
++                 f'{self.get_clock().now().nanoseconds * 1e-9 - t0:.1f} s')
+         est.flush_map()
+         return False, X
+ 
+diff --git a/src/scr_arm_controller/scr_arm_controller/wall_estimator_ros.py b/src/scr_arm_controller/scr_arm_controller/wall_estimator_ros.py
+index f964715..cd34eed 100644
+--- a/src/scr_arm_controller/scr_arm_controller/wall_estimator_ros.py
++++ b/src/scr_arm_controller/scr_arm_controller/wall_estimator_ros.py
+@@ -237,6 +237,9 @@ class WallStateEstimator:
+             return None, info
+         now_pose = self._hist[-1][1]
+         ekf = self.ekf
++        age = self.node.get_clock().now().nanoseconds * 1e-9 - self._hist[-1][0]
++        lag = getattr(self, 'lag', [0, 0, 0.0])
++        self.lag = [lag[0] + 1, lag[1] + (age > 0.1), max(lag[2], age)]
+ 
+         if ekf.initialized and self._last_pose is not None:
+             u0 = ekf.x[1]

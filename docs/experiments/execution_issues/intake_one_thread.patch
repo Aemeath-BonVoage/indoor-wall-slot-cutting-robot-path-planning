@@ -1,0 +1,53 @@
+diff --git a/src/scr_arm_controller/scr_arm_controller/task_skills.py b/src/scr_arm_controller/scr_arm_controller/task_skills.py
+index f248536..6c311fb 100644
+--- a/src/scr_arm_controller/scr_arm_controller/task_skills.py
++++ b/src/scr_arm_controller/scr_arm_controller/task_skills.py
+@@ -42,7 +42,6 @@ except ImportError:            # 纯算法测试环境
+ 
+ from scr_arm_controller import cutting_force
+ from scr_arm_controller.arm_trajectory import ARM_MOTION_PARAMS, limits_from_params
+-from scr_arm_controller.background_node import BackgroundNode
+ from scr_arm_controller.base_hold import BaseHold
+ from scr_arm_controller.cartesian_cutting import CartesianCuttingController
+ from scr_arm_controller.cut_schedule import CutSchedule, split_plunges, travel_ratio
+@@ -160,6 +159,16 @@ class CutStateReporter:
+         self._wrench_pub.publish(msg)
+ 
+ 
++class OwnNode:
++    """与 BackgroundNode 同样的接口，但用技能节点自己：回调仍由技能节点的执行器处理."""
++
++    def __init__(self, node):
++        self.node = node
++
++    def shutdown(self):
++        pass
++
++
+ class CuttingSkills(Node):
+     """墙面切割技能库（一个节点 + 若干辅助节点：机械臂客户端、定点保持、可视化）."""
+ 
+@@ -247,8 +256,8 @@ class CuttingSkills(Node):
+         self.last_trajectory = None     # 最近一次连续轨迹（arm_trajectory.ArmTrajectory）
+         a = self.align_cfg
+         # 传感器数据在独立线程的节点上接收，图像（含标记检测）另占一个（原因见 background_node）
+-        self.sensors = BackgroundNode(node_name + '_sensors')
+-        self.camera = BackgroundNode(node_name + '_camera', use_sim_time=False)
++        self.sensors = OwnNode(self)    # 对照试验：放回技能节点的执行器
++        self.camera = OwnNode(self)
+         self.servo_fault = None         # 最近一次墙面闭环因测量过期而中止的原因
+         self.estimate_tag_map, why = map_estimation_allowed(
+             bool(a['estimate_tag_map']), bool(a['estimate_scale']),
+diff --git a/src/scr_arm_controller/scr_arm_controller/wall_estimator_ros.py b/src/scr_arm_controller/scr_arm_controller/wall_estimator_ros.py
+index dce1d6e..b750a6a 100644
+--- a/src/scr_arm_controller/scr_arm_controller/wall_estimator_ros.py
++++ b/src/scr_arm_controller/scr_arm_controller/wall_estimator_ros.py
+@@ -62,7 +62,7 @@ class WallStateEstimator:
+ 
+     # 里程计队列深度：处理不过来时只留最新的两帧，不积压成滞后；位姿历史按时间戳插值，缺几帧
+     # 没有影响。接收线程得不到处理器时间的部分另计，实际滞后以 odom_age() 为准
+-    ODOM_DEPTH = 2
++    ODOM_DEPTH = 50
+     # 激光与图像比最新一帧里程计新出不超过这么多秒时按最近的速度外推；更新的帧留待里程计追上
+     MAX_AHEAD = 0.05
+     # 视场内只有一个平面时，墙面拟合残差在相邻光束间的相关系数（多帧平均）低于此值
