@@ -1,0 +1,119 @@
+[INFO] [task_skill_server-9]: process started with pid [318601]
+[INFO] [task_executor-10]: process started with pid [318603]
+[task_executor-10] [INFO] [1798078283.994551540] [task_executor]: 
+[task_executor-10] 	task_executor lifecycle node launched. 
+[task_executor-10] 	Waiting on external lifecycle transitions to activate
+[task_executor-10] 	See https://design.ros2.org/articles/node_lifecycle.html for more information.
+[task_executor-10] [INFO] [1798078283.998675423] [task_executor_startup]: Waiting for Nav2 and the skill servers...
+[task_skill_server-9] [INFO] [1798078284.911770537] [cartesian_cutting_controller]: 等待action服务器...
+[task_skill_server-9] [INFO] [1798078284.912473810] [cartesian_cutting_controller]: 已连接到action服务器
+[task_skill_server-9] [INFO] [1798078284.914391809] [cartesian_cutting_controller]: 笛卡尔空间工作范围（相对于base_link）:
+[task_skill_server-9] [INFO] [1798078284.914695895] [cartesian_cutting_controller]:   X: [0.5168, 0.5818] m
+[task_skill_server-9] [INFO] [1798078284.914923001] [cartesian_cutting_controller]:   Y: [-0.0601, 0.0799] m
+[task_skill_server-9] [INFO] [1798078284.915142385] [cartesian_cutting_controller]:   Z: [0.1568, 0.7068] m
+[task_skill_server-9] [INFO] [1798078284.930101008] [trajectory_visualizer]: 轨迹可视化器已初始化（Gazebo模式）
+[task_skill_server-9] [INFO] [1798078284.946252490] [base_hold]: 定点保持控制律：dob
+[task_skill_server-9] [INFO] [1798078285.002744800] [task_skills]: 标记地图在线估计已开启：地图位置作为先验
+[task_skill_server-9] [INFO] [1798078285.003335261] [task_skills]: 标记地图 ~/colcon_ws/docs/experiments/other_walls/tags_covered.yaml：6 个标记，最大间距 0.60 m，位置误差 σ = 2.0 mm
+[task_skill_server-9] [INFO] [1798078285.027632660] [task_skills]: 切割任务技能库已初始化
+[task_skill_server-9] [INFO] [1798078285.075783009] [task_skills]: 技能服务器就绪：fine_align / move_to_station / cut_station / hold_base / scan_marker / retract_arm
+[task_executor-10] [INFO] [1798078301.180153580] [task_executor]: Task executor active: /execute_slot_plan (~/colcon_ws/install/scr_task/share/scr_task/behavior_trees/slot_plan.xml), /execute_cutting_task (~/colcon_ws/install/scr_task/share/scr_task/behavior_trees/cutting_task.xml)
+[task_executor-10] [INFO] [1798078301.180687765] [task_executor]: Executing slot plan ~/colcon_ws/docs/experiments/other_walls/plans/strafe.yaml (dry run on, compensation on, re-align after never)
+[task_skill_server-9] [INFO] [1798078301.187999762] [task_skills]: 机械臂移至接近位姿 joint1=0.00 m, joint3=+0.020 m（缩回）
+[task_skill_server-9] [INFO] [1798078301.188557509] [cartesian_cutting_controller]: 发送目标: [0.0, 0.0, 0.02, 0.0]
+[task_skill_server-9] [INFO] [1798078303.242899265] [cartesian_cutting_controller]: 轨迹计时: 时长 2.000 s，发送→接受 5 ms 墙钟 / 10 ms 仿真，接受→结果 2.049 s 墙钟 / 2.010 s 仿真，额外 +0.020 s 仿真 (发送 23.370，结果 25.390)
+[task_skill_server-9] [INFO] [1798078332.492860164] [task_skills]: 
+[task_skill_server-9] ============================================================
+[task_skill_server-9] [INFO] [1798078332.493178808] [task_skills]: 步骤2: 精确定位到黄色方块正前方
+[task_skill_server-9] [INFO] [1798078332.493706507] [task_skills]: ============================================================
+[task_skill_server-9] [INFO] [1798078332.493960359] [task_skills]: 方块位置: x=8.420, y=-3.925
+[task_skill_server-9] [INFO] [1798078332.494151186] [task_skills]: 目标距离: 0.70m
+[task_skill_server-9] [INFO] [1798078332.494340904] [task_skills]: 目标位置: x=8.420, y=-3.224, yaw=-1.571 (-90.0°)
+[task_skill_server-9] [INFO] [1798078332.494588706] [task_skills]: 对位模式: visual（apriltag + 激光墙面 → EKF），目标离墙 0.700 m，容差 法向 2.0 mm / 沿墙 2.0 mm / 朝向 0.30°，零位偏置 (+0.00 mm, +0.00 mm, +0.000°)
+[task_skill_server-9] [INFO] [1798078332.494870257] [task_skills]: 机械臂移至接近位姿 joint1=-0.15 m, joint3=+0.020 m（缩回）
+[task_skill_server-9] [INFO] [1798078332.496357925] [cartesian_cutting_controller]: 发送目标: [-0.15, 0.0, 0.02, 0.0]
+[task_skill_server-9] [INFO] [1798078334.548547868] [cartesian_cutting_controller]: 轨迹计时: 时长 2.000 s，发送→接受 4 ms 墙钟 / 0 ms 仿真，接受→结果 2.047 s 墙钟 / 2.030 s 仿真，额外 +0.030 s 仿真 (发送 52.980，结果 55.010)
+[task_skill_server-9] [INFO] [1798078335.050621847] [task_skills]: [  0.0s] d=1.2996 m u=  -29.2 mm ψ=+11.55° σ_u=7.89 mm 标记: ok  墙面: init
+[task_skill_server-9] [INFO] [1798078337.337793954] [task_skills]: [  2.2s] d=0.9995 m u=  -13.8 mm ψ= +0.09° σ_u=0.61 mm 标记: ok  墙面: ok
+[task_skill_server-9] [INFO] [1798078339.486566108] [task_skills]: [  4.4s] d=0.7172 m u=   -1.1 mm ψ= -0.00° σ_u=0.57 mm 标记: ok  墙面: None
+[task_skill_server-9] [INFO] [1798078341.570396986] [task_skills]: [  6.4s] d=0.7000 m u=   +0.1 mm ψ= +0.00° σ_u=0.56 mm 标记: ok  墙面: ok
+[task_skill_server-9] [INFO] [1798078341.981778980] [task_skills]: 墙面闭环收敛：误差 法向 +0.20 mm、沿墙 -0.02 mm、朝向 -0.003°，σ = (0.37 mm, 0.56 mm, 0.046°)，用时 6.9 s
+[task_skill_server-9] [INFO] [1798078341.987095321] [task_skills]: 里程计滞后：129 个周期，超过 100 ms 的 0 个，最大 29 ms；墙面更新 65 次，历时 6.9 s
+[task_skill_server-9] [INFO] [1798078341.989504484] [task_skills]: 测量更新：墙面 接受 66 / 拒收 3，标记 接受 212 / 拒收 0
+[task_skill_server-9] [INFO] [1798078342.489474034] [task_skills]: 真值误差: 位置=0.6mm (dx=0.2, dy=0.5), 角度=0.01°
+[task_skill_server-9] [INFO] [1798078342.489822677] [task_skills]: 墙面坐标原点 = 定位标记（停车位姿沿墙残差 -0.02 mm 已计入）
+[task_skill_server-9] [INFO] [1798078342.510953470] [task_skills]: 机械臂移至接近位姿 joint1=-0.15 m, joint3=+0.020 m（缩回）
+[task_skill_server-9] [INFO] [1798078342.511516325] [cartesian_cutting_controller]: 发送目标: [-0.15, 0.0, 0.02, 0.0]
+[task_skill_server-9] [INFO] [1798078344.063396697] [cartesian_cutting_controller]: 轨迹计时: 时长 1.500 s，发送→接受 2 ms 墙钟 / 0 ms 仿真，接受→结果 1.550 s 墙钟 / 1.530 s 仿真，额外 +0.030 s 仿真 (发送 62.890，结果 64.420)
+[task_skill_server-9] [INFO] [1798078344.573471867] [task_skills]: [  0.0s] d=0.7001 m u=   +0.0 mm ψ= +0.00° σ_u=0.56 mm 标记: ok  墙面: ok
+[task_skill_server-9] [INFO] [1798078346.680430341] [task_skills]: [  2.1s] d=0.6998 m u= -190.4 mm ψ= -0.06° σ_u=0.72 mm 标记: ok  墙面: None
+[task_skill_server-9] [INFO] [1798078348.807619101] [task_skills]: [  4.2s] d=0.7002 m u= -402.6 mm ψ= -0.01° σ_u=0.73 mm 标记: ok  墙面: None
+[task_skill_server-9] [INFO] [1798078350.991850782] [task_skills]: [  6.3s] d=0.7000 m u= -590.4 mm ψ= +0.14° σ_u=0.65 mm 标记: ok  墙面: ok
+[task_skill_server-9] [INFO] [1798078352.545897443] [task_skills]: 墙面闭环收敛：误差 法向 +0.30 mm、沿墙 +0.42 mm、朝向 +0.029°，σ = (0.35 mm, 0.59 mm, 0.047°)，用时 7.8 s
+[task_skill_server-9] [INFO] [1798078352.546322379] [task_skills]: 里程计滞后：149 个周期，超过 100 ms 的 0 个，最大 29 ms；墙面更新 78 次，历时 7.8 s
+[task_skill_server-9] [INFO] [1798078353.854480107] [task_skills]: S0 残余误差（传感器）: 横向 +0.8 mm, 离墙 -0.1 mm, 朝向 +0.06°，已补偿
+[task_skill_server-9] [INFO] [1798078353.863382638] [cartesian_cutting_controller]: 连续轨迹：4 个点，29 个结点，时长 9.49 s，起始时刻 74.010 s
+[task_skill_server-9] [INFO] [1798078364.624837215] [cartesian_cutting_controller]: 轨迹计时: 时长 9.628 s，发送→接受 14 ms 墙钟 / 10 ms 仿真，接受→结果 10.741 s 墙钟 / 9.610 s 仿真，额外 -0.008 s 仿真 (发送 73.870，结果 83.490)
+[task_skill_server-9] [INFO] [1798078364.680210599] [task_skills]: 定点保持期间底盘真值最大漂移: 0.16 mm, 0.087°
+[task_executor-10] [WARN] [1798078364.683604586] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_skill_server-9] [INFO] [1798078364.695635906] [task_skills]: 机械臂移至接近位姿 joint1=-0.15 m, joint3=+0.020 m（缩回）
+[task_skill_server-9] [INFO] [1798078364.696101943] [cartesian_cutting_controller]: 发送目标: [-0.15, 0.0, 0.02, 0.0]
+[task_skill_server-9] [INFO] [1798078366.249645847] [cartesian_cutting_controller]: 轨迹计时: 时长 1.500 s，发送→接受 4 ms 墙钟 / 10 ms 仿真，接受→结果 1.549 s 墙钟 / 1.530 s 仿真，额外 +0.040 s 仿真 (发送 83.560，结果 85.100)
+[task_skill_server-9] [INFO] [1798078366.755826069] [task_skills]: [  0.0s] d=0.6997 m u= -599.3 mm ψ= +0.07° σ_u=0.55 mm 标记: ok  墙面: ok
+[task_skill_server-9] [INFO] [1798078368.872726848] [task_skills]: [  2.1s] d=0.6999 m u= -405.5 mm ψ= -0.01° σ_u=0.65 mm 标记: ok  墙面: None
+[task_skill_server-9] [INFO] [1798078370.972746416] [task_skills]: [  4.2s] d=0.6995 m u= -198.2 mm ψ= -0.01° σ_u=0.68 mm 标记: ok  墙面: ok
+[task_skill_server-9] [INFO] [1798078373.078370015] [task_skills]: [  6.3s] d=0.6996 m u=  +12.1 mm ψ= +0.01° σ_u=0.63 mm 标记: ok  墙面: ok
+[task_skill_server-9] [INFO] [1798078375.225724628] [task_skills]: [  8.4s] d=0.6997 m u=  +98.9 mm ψ= -0.06° σ_u=0.59 mm 标记: ok  墙面: ok
+[task_skill_server-9] [INFO] [1798078375.632289383] [task_skills]: 墙面闭环收敛：误差 法向 -0.08 mm、沿墙 -0.18 mm、朝向 -0.011°，σ = (0.37 mm, 0.59 mm, 0.047°)，用时 8.8 s
+[task_skill_server-9] [INFO] [1798078375.636265380] [task_skills]: 里程计滞后：169 个周期，超过 100 ms 的 0 个，最大 29 ms；墙面更新 87 次，历时 8.8 s
+[task_skill_server-9] [INFO] [1798078376.673643210] [task_skills]: S1 残余误差（传感器）: 横向 -0.6 mm, 离墙 -0.3 mm, 朝向 -0.04°，已补偿
+[task_skill_server-9] [INFO] [1798078376.676354460] [cartesian_cutting_controller]: 连续轨迹：4 个点，29 个结点，时长 6.88 s，起始时刻 95.550 s
+[task_skill_server-9] [INFO] [1798078383.780533496] [cartesian_cutting_controller]: 轨迹计时: 时长 7.011 s，发送→接受 3 ms 墙钟 / 0 ms 仿真，接受→结果 7.100 s 墙钟 / 7.010 s 仿真，额外 -0.001 s 仿真 (发送 95.420，结果 102.430)
+[task_skill_server-9] [INFO] [1798078383.829129847] [task_skills]: 定点保持期间底盘真值最大漂移: 0.13 mm, 0.060°
+[task_executor-10] [WARN] [1798078383.830618032] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_skill_server-9] [INFO] [1798078383.834009106] [task_skills]: 机械臂移至接近位姿 joint1=-0.15 m, joint3=+0.020 m（缩回）
+[task_skill_server-9] [INFO] [1798078383.837806797] [cartesian_cutting_controller]: 发送目标: [-0.15, 0.0, 0.02, 0.0]
+[task_skill_server-9] [INFO] [1798078385.603538973] [cartesian_cutting_controller]: 轨迹计时: 时长 1.500 s，发送→接受 1 ms 墙钟 / 0 ms 仿真，接受→结果 1.758 s 墙钟 / 1.510 s 仿真，额外 +0.010 s 仿真 (发送 102.490，结果 104.000)
+[task_skill_server-9] [INFO] [1798078386.228601860] [task_skills]: [  0.0s] d=0.6996 m u=  +99.2 mm ψ= -0.06° σ_u=0.54 mm 标记: ok  墙面: ok
+[task_skill_server-9] [INFO] [1798078389.191910755] [task_skills]: [  2.5s] d=0.6994 m u= +333.8 mm ψ= +0.04° σ_u=0.66 mm 标记: ok  墙面: ok
+[task_skill_server-9] [INFO] [1798078391.987347953] [task_skills]: [  5.0s] d=0.7001 m u= +576.6 mm ψ= -0.01° σ_u=0.62 mm 标记: ok  墙面: ok
+[task_skill_server-9] [INFO] [1798078394.323908000] [task_skills]: [  7.2s] d=0.7003 m u= +796.6 mm ψ= +0.02° σ_u=0.68 mm 标记: ok  墙面: ok
+[task_skill_server-9] [INFO] [1798078396.453803060] [task_skills]: [  9.3s] d=0.6997 m u=+1008.9 mm ψ= +0.02° σ_u=0.70 mm 标记: ok  墙面: ok
+[task_skill_server-9] [INFO] [1798078398.614427668] [task_skills]: [ 11.4s] d=0.7004 m u=+1219.7 mm ψ= -0.01° σ_u=0.70 mm 标记: ok  墙面: None
+[task_skill_server-9] [INFO] [1798078400.697916645] [task_skills]: [ 13.5s] d=0.7004 m u=+1428.4 mm ψ= +0.04° σ_u=0.74 mm 标记: ok  墙面: ok
+[task_skill_server-9] [INFO] [1798078402.807575953] [task_skills]: [ 15.6s] d=0.7002 m u=+1566.7 mm ψ= -0.12° σ_u=0.70 mm 标记: ok  墙面: ok
+[task_skill_server-9] [INFO] [1798078403.832605109] [task_skills]: 墙面闭环收敛：误差 法向 +0.08 mm、沿墙 -0.34 mm、朝向 -0.025°，σ = (0.26 mm, 0.68 mm, 0.041°)，用时 16.6 s
+[task_skill_server-9] [INFO] [1798078403.834399344] [task_skills]: 里程计滞后：301 个周期，超过 100 ms 的 0 个，最大 39 ms；墙面更新 165 次，历时 16.6 s
+[task_skill_server-9] [INFO] [1798078404.880883485] [task_skills]: S2 残余误差（传感器）: 横向 -0.8 mm, 离墙 +0.2 mm, 朝向 -0.05°，已补偿
+[task_skill_server-9] [INFO] [1798078404.884513318] [cartesian_cutting_controller]: 连续轨迹：4 个点，29 个结点，时长 6.90 s，起始时刻 122.270 s
+[task_executor-10] [WARN] [1798078410.544448625] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_skill_server-9] [INFO] [1798078411.988371277] [cartesian_cutting_controller]: 轨迹计时: 时长 7.037 s，发送→接受 10 ms 墙钟 / 10 ms 仿真，接受→结果 7.092 s 墙钟 / 7.030 s 仿真，额外 +0.003 s 仿真 (发送 122.130，结果 129.170)
+[task_skill_server-9] [INFO] [1798078412.005353579] [task_skills]: 定点保持期间底盘真值最大漂移: 0.12 mm, 0.059°
+[task_skill_server-9] [INFO] [1798078412.038941479] [task_skills]: 机械臂移至接近位姿 joint1=-0.15 m, joint3=+0.020 m（缩回）
+[task_skill_server-9] [INFO] [1798078412.050626972] [cartesian_cutting_controller]: 发送目标: [-0.15, 0.0, 0.02, 0.0]
+[task_skill_server-9] [INFO] [1798078413.607638103] [cartesian_cutting_controller]: 轨迹计时: 时长 1.500 s，发送→接受 10 ms 墙钟 / 0 ms 仿真，接受→结果 1.547 s 墙钟 / 1.520 s 仿真，额外 +0.020 s 仿真 (发送 129.220，结果 130.740)
+[task_skill_server-9] [INFO] [1798078414.115816430] [task_skills]: [  0.0s] d=0.7003 m u=+1569.0 mm ψ= -0.08° σ_u=0.65 mm 标记: ok  墙面: ok
+[task_skill_server-9] [INFO] [1798078416.176397758] [task_skills]: [  2.1s] d=0.7010 m u=+1757.6 mm ψ= +0.01° σ_u=0.70 mm 标记: ok  墙面: ok
+[task_skill_server-9] [INFO] [1798078418.222497875] [task_skills]: [  4.1s] d=0.6996 m u=+1962.1 mm ψ= +0.00° σ_u=0.73 mm 标记: ok  墙面: None
+[task_skill_server-9] [INFO] [1798078420.280695971] [task_skills]: [  6.1s] d=0.7001 m u=+2165.3 mm ψ= -0.02° σ_u=0.74 mm 标记: ok  墙面: ok
+[task_skill_server-9] [INFO] [1798078422.379060535] [task_skills]: [  8.2s] d=0.6997 m u=+2372.5 mm ψ= +0.04° σ_u=0.74 mm 标记: ok  墙面: None
+[task_skill_server-9] [INFO] [1798078424.434640928] [task_skills]: [ 10.2s] d=0.7001 m u=+2533.7 mm ψ= -0.15° σ_u=0.73 mm 标记: ok  墙面: ok
+[task_skill_server-9] [INFO] [1798078425.713955464] [task_skills]: 墙面闭环收敛：误差 法向 +0.00 mm、沿墙 -0.34 mm、朝向 -0.025°，σ = (0.39 mm, 0.71 mm, 0.048°)，用时 11.5 s
+[task_skill_server-9] [INFO] [1798078425.714326873] [task_skills]: 里程计滞后：225 个周期，超过 100 ms 的 0 个，最大 29 ms；墙面更新 115 次，历时 11.5 s
+[task_skill_server-9] [INFO] [1798078426.762650711] [task_skills]: S3 残余误差（传感器）: 横向 -0.7 mm, 离墙 +0.0 mm, 朝向 -0.06°，已补偿
+[task_skill_server-9] [INFO] [1798078426.771040142] [cartesian_cutting_controller]: 连续轨迹：4 个点，29 个结点，时长 6.89 s，起始时刻 143.930 s
+[task_skill_server-9] [INFO] [1798078433.929137867] [cartesian_cutting_controller]: 轨迹计时: 时长 7.032 s，发送→接受 3 ms 墙钟 / 0 ms 仿真，接受→结果 7.152 s 墙钟 / 7.080 s 仿真，额外 +0.048 s 仿真 (发送 143.790，结果 150.870)
+[task_skill_server-9] [INFO] [1798078433.984821097] [task_skills]: 定点保持期间底盘真值最大漂移: 0.11 mm, 0.057°
+[task_executor-10] [WARN] [1798078433.990979963] [BehaviorTreeEngine]: Behavior Tree tick rate 100.00 was exceeded!
+[task_skill_server-9] [INFO] [1798078434.012716125] [task_skills]: 机械臂移至接近位姿 joint1=0.00 m, joint3=+0.020 m（缩回）
+[task_skill_server-9] [INFO] [1798078434.013914536] [cartesian_cutting_controller]: 发送目标: [0.0, 0.0, 0.02, 0.0]
+[task_skill_server-9] [INFO] [1798078436.117384598] [cartesian_cutting_controller]: 轨迹计时: 时长 2.000 s，发送→接受 13 ms 墙钟 / 10 ms 仿真，接受→结果 2.090 s 墙钟 / 2.020 s 仿真，额外 +0.030 s 仿真 (发送 150.950，结果 152.980)
+[task_executor-10] [INFO] [1798078436.651326379] [task_executor]: Slot plan finished: success, 4 stations, 130.1 s
+[task_executor-10] [INFO] [1798078436.651491122] [task_executor]: Goal succeeded
+[INFO] [task_executor-10]: sending signal 'SIGINT' to process[task_executor-10]
+[INFO] [task_skill_server-9]: process has finished cleanly [pid 318601]
+[INFO] [task_executor-10]: process has finished cleanly [pid 318603]
+[task_executor-10] [INFO] [1798078441.188032092] [rclcpp]: signal_handler(SIGINT/SIGTERM)
+[task_executor-10] [INFO] [1798078441.188139844] [task_executor]: Running Nav2 LifecycleNode rcl preshutdown (task_executor)
+[task_executor-10] [INFO] [1798078441.434100233] [task_executor]: Destroying bond (task_executor) to lifecycle manager.
+[task_executor-10] [INFO] [1798078441.439878064] [task_executor]: Destroying

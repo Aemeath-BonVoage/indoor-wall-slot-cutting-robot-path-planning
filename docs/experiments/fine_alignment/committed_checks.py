@@ -8,7 +8,7 @@
    同一阶段内相邻两行的间隔，以及精对位对比实验 traces.csv 的间隔。/clock 为 10 Hz 的运行间隔
    都是 0.1 s 的整数倍 → loop_period.csv；/clock 改为 100 Hz 之后的运行（按数据区分：两成以上的
    间隔不是 0.1 s 的整数倍）另列分位数 → loop_period_clock100.csv，其中人为加重负载的短任务、
-   技能服务器的矩阵运算改为单线程之后的运行（blas1_*）各列一行；这组短任务中 /clock 为 10 Hz
+   技能服务器的矩阵运算改为单线程之后的运行（ONE_THREAD）各列一行；这组短任务中 /clock 为 10 Hz
    的那一版不是整墙运行，两张表都不计；
 2. 编码器里程计下的精对位误差：execution_issues/runs/ 中 hold_align_*（/clock 10 Hz，3 个种子 ×
    4 个起点 × 2 种保持律）与 clock100_align_s*（/clock 100 Hz，另外 3 个种子 × 同样 4 个起点，
@@ -19,12 +19,15 @@ import csv
 import glob
 import gzip
 import os
+import re
 
 import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 EXPERIMENTS = os.path.join(HERE, '..')
 TIP_REACH = 0.69        # m，刀尖在底盘前方的距离（精对位时）
+# 单线程之后的运行：execution_issues/runs/blas1_* 与 other_walls/runs_height/ 的种子 54–56
+ONE_THREAD = re.compile(r'blas1_|strafe_(low|high)_s5[4-6]$')
 
 
 def read(path):
@@ -67,7 +70,7 @@ def loop_period():
         parts = os.path.relpath(f, EXPERIMENTS).split(os.sep)
         if sum(period(x) is None for x in dt) > 0.2 * len(dt):  # /clock 为 100 Hz
             note = (' (extra load)' if 'intake' in parts else
-                    ' (one BLAS thread)' if parts[-2].startswith('blas1_') else '')
+                    ' (one BLAS thread)' if ONE_THREAD.match(parts[-2]) else '')
             fast[parts[0] + note].append(dt)
         elif 'intake' not in parts:
             topics[parts[0]].append(dt)

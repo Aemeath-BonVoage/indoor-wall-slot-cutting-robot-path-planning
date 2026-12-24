@@ -5,9 +5,9 @@
 #   covered：标记铺满作业范围（tags_covered.yaml，六个标记），其余与第一轮相同，种子也相同；
 #   high：同 covered，但全部标记由离地 0.70 m 改贴到 0.95 m（机械臂可达高度以上），观测位姿的滑台
 #     同样抬高 0.25 m（alignment.observe_joint1 = 0.10）；另在原来的示例墙上用默认的三个标记跑种子 41、42，
-#     规划与种子同 execution_issues/runs/clock100_wall_s41、_s42（那两次的程序旧一版，没有切割监督），
+#     规划与种子同 execution_issues/runs/clock100_wall_s41、_s42（那两次在 4 核机器上，程序旧几版，没有切割监督），
 #     结果在 runs_example_high/；
-#   height：标记高度的对照，strafe 墙在两种高度下各跑种子 51–53，同一程序、先后交替，结果在 runs_height/。
+#   height：标记高度的对照，strafe 墙在两种高度下各跑种子 51–56，每对用同一程序、先后交替，结果在 runs_height/。
 # 其余结果在 runs/、runs_covered/、runs_high/ 的 <墙面>_s<种子>/；已有 summary.yaml 的运行（包括没有走完的）跳过。
 set -u
 cd "$(dirname "$0")"
@@ -49,7 +49,7 @@ run() {     # run <规划文件> <结果目录> <种子> [启动参数 ...]
 
 if [ "${1:-}" = height ]; then
   high_world
-  for pair in 51:low:high 52:high:low 53:low:high; do
+  for pair in 51:low:high 52:high:low 53:low:high 54:high:low 55:low:high 56:high:low; do
     IFS=: read -r seed a b <<< "$pair"
     for h in "$a" "$b"; do
       out="runs_height/strafe_${h}_s${seed}"

@@ -323,9 +323,22 @@ def print_height(rows):
                   f'Wilcoxon p = {stats.wilcoxon(d).pvalue:.3f}')
 
 
+def print_high_time():
+    """标记在 0.95 m 的运行比两个时间模型长多少；模型在 0.70 m 标定，不含滑台多走的时间."""
+    dirs = [d for k in ('runs_high/*_s*', 'runs_example_high/*_s*', 'runs_height/*_high_s*')
+            for d in sorted(glob.glob(os.path.join(HERE, k))) if load_run(d)[1]]
+    for name in ('traj_v1', 'traj_v2'):
+        q, e = ctm.preset_params(TimeModel.preset(name)), []
+        for d in dirs:
+            a = ctm.arrays(ctm.load([d]))
+            e.append(100.0 * float(a['y'].sum() / ctm.predict(q, a).sum() - 1.0))
+        if e:
+            print(f'标记在 0.95 m 的 {len(e)} 次运行比 {name} 的预测长 {min(e):.1f} % 至 {max(e):.1f} %')
+
+
 def measurement_errors():
     """
-    底盘停稳时单帧标记测量的沿墙误差对标记横向位置的直线.
+    底盘停稳时（沿墙、离墙与朝向都不再变化）单帧标记测量的沿墙误差对标记横向位置的直线.
 
     返回 [(标记高度, 帧数, 截距, 斜率, 斜率的自助样本)]；同一站的各帧不独立，自助法按站抽样。
     """
@@ -341,15 +354,17 @@ def measurement_errors():
             last = None
             with gzip.open(os.path.join(d, 'ekf_trace.csv.gz'), 'rt', encoding='utf-8') as f:
                 for r in csv.DictReader(f):
-                    t, u, psi = (float(r[k]) for k in ('t', 'true_u', 'true_psi'))
-                    still = last and t > last[0] and abs(u - last[1]) < 0.003 * (t - last[0])
-                    last = t, u
+                    t, u, dist, psi = (float(r[k]) for k in ('t', 'true_u', 'true_d', 'true_psi'))
+                    dt = t - last[0] if last else 0.0
+                    still = (dt > 0 and math.hypot(u - last[1], dist - last[2]) < 0.003 * dt
+                             and abs(psi - last[3]) < math.radians(0.2) * dt)
+                    last = t, u, dist, psi
                     for tag in r['tag_xy'].split() if still else ():
                         i, x, y = tag.split(':')
                         right = -(float(y) * math.cos(psi) + float(x) * math.sin(psi))
                         true = ids[int(i)] - TAGS['runs'][0] - u
                         if abs(right - true) < 0.003:
-                            stations.setdefault((d, r['station']), []).append(
+                            stations.setdefault((d, r['segment']), []).append(
                                 (true, 1000 * (right - true)))
         if stations:
             groups = [np.array(g) for g in stations.values()]
@@ -562,6 +577,7 @@ def main():
         for r in pairs:
             print('两种高度', '  '.join(f'{k}={v}' for k, v in r.items()))
         print_height(pairs)
+        print_high_time()
         still = measurement_errors()
         for z, n, mean, slope, _ in still:
             print(f'标记离地 {z:.2f} m，停稳时单帧标记测量的沿墙误差：{n} 帧，标记在正前方时 '

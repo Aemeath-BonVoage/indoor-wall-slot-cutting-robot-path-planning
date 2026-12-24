@@ -1,0 +1,2 @@
+ros2 launch scr_bringup sim_nav.launch.py gui:=false rviz:=false odom_seed:=54 alignment_params:=docs/experiments/other_walls/runs_height/strafe_high_s54/alignment_params.yaml world:=docs/experiments/other_walls/room_high_tags.world
+ros2 run scr_planner execute_slot_plan.py docs/experiments/other_walls/plans/strafe.yaml docs/experiments/other_walls/runs_height/strafe_high_s54 --dry-run-gap=0.01
