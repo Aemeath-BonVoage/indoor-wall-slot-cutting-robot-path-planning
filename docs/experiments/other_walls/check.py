@@ -2,10 +2,11 @@
 """
 把六面新墙的 Gazebo 运行与 predict.py 事先存档的预测对照.
 
-  python3 check.py        # 读取 runs、runs_covered、runs_high、runs_example_high 与
+  python3 check.py        # 读取 runs、runs_covered、runs_high、runs_example_high、runs_height 与
                           # execution_issues/runs 中的两次，写 runs_summary.csv、time_model.csv、
                           # stations_summary.csv、covered_summary.csv、high_summary.csv、
-                          # example_high.csv 与两张图（fig_other_walls、fig_tag_distance）
+                          # example_high.csv、height_pairs.csv 与两张图（fig_other_walls、
+                          # fig_tag_distance）
   python3 check.py --conflicts   # 六个标记在两种高度上与六份规划的槽线是否冲突（重新规划以取得槽线，约 1 min）
   python3 check.py --lift        # 标记与观测位姿抬高后每站多用的换位时间（按轨迹限值计算），写 high_lift.csv
 
@@ -27,6 +28,9 @@ runs_covered/ 是标记铺满作业范围（tags_covered.yaml）时同样六面�
 判据同样在运行前定下：每次运行、每一站的刀尖沿墙误差（补偿后）都不超过 3 mm，即槽线覆盖率的容差。离线的
 预测取自 far_stations.csv 的 covered 行。runs_high/ 与之相同，只是标记贴在 0.95 m 高处（tags_high.yaml，
 README 第 6.3 节）；画面的几何不变，预测与判据也不变。
+
+height_pairs.csv 把同一面墙、同一种子在两种标记高度下的运行配对：上面的六对，加上 runs_height/ 中同一程序、
+先后交替的几对。误差随离参考标记的距离近似成比例，所以比较的是斜率（mm/m，过原点回归）与最大值。
 """
 import csv
 import glob
@@ -270,6 +274,97 @@ def example_rows():
     return out
 
 
+def mean_period(d):
+    """横移中估计循环的平均周期（ms）."""
+    with gzip.open(os.path.join(d, 'ekf_trace.csv.gz'), 'rt', encoding='utf-8') as f:
+        t = [(float(r['t']), r['phase'] == 'move') for r in csv.DictReader(f)]
+    dt = [b[0] - a[0] for a, b in zip(t[:-1], t[1:]) if a[1] and b[1] and 0 < b[0] - a[0] < 0.6]
+    return 1000 * sum(dt) / len(dt)
+
+
+def height_rows():
+    """同墙、同种子在两种标记高度（离地 0.70 m 与 0.95 m）下的运行配对，一对一行."""
+    pairs = [(d, d.replace('runs_covered', 'runs_high'))
+             for d in sorted(glob.glob(os.path.join(HERE, 'runs_covered', '*_s*')))]
+    pairs += [(d, d.replace('_low_', '_high_'))
+              for d in sorted(glob.glob(os.path.join(HERE, 'runs_height', '*_low_s*')))]
+    out = []
+    for low, high in pairs:
+        r = dict(wall=os.path.basename(low).split('_')[0], seed=int(low.rsplit('_s', 1)[1]),
+                 alternated=int('runs_height' in low))
+        for name, d in (('low', low), ('high', high)):
+            st = load_run(d)[1] if os.path.isdir(d) else ()
+            if not st:
+                break
+            u = np.array([float(x['u_c']) for x in st]) - TAGS['runs'][0]
+            tip = np.array(tip_errors(st, LEVER)[0], float)
+            r[f'tip_max_{name}_mm'] = round(float(np.abs(tip).max()), 2)
+            r[f'slope_{name}_mm_per_m'] = round(float(u @ tip / (u @ u)), 3)
+            r[f'period_{name}_ms'] = round(mean_period(d), 1)
+        else:
+            out.append(r)
+    return out
+
+
+def print_height(rows):
+    """两种标记高度的配对差：误差斜率与最大误差，平均、95 % 区间与 Wilcoxon 符号秩检验."""
+    from scipy import stats
+    for name, group in (('全部', rows), ('同一程序、先后交替', [r for r in rows if r['alternated']])):
+        for a, b, unit in (('slope_low_mm_per_m', 'slope_high_mm_per_m', 'mm/m'),
+                           ('tip_max_low_mm', 'tip_max_high_mm', 'mm'),
+                           ('period_low_ms', 'period_high_ms', 'ms')):
+            low, high = (np.abs([r[k] for r in group]) for k in (a, b))
+            d = high - low
+            if len(d) < 3:
+                continue
+            half = stats.t.ppf(0.975, len(d) - 1) * d.std(ddof=1) / math.sqrt(len(d))
+            print(f'{name} {len(d)} 对，{a.split("_")[0]}：0.70 m {low.mean():.2f}、0.95 m '
+                  f'{high.mean():.2f} {unit}，差 {d.mean():+.2f} ± {half:.2f}，较大的 {sum(d > 0)} 对，'
+                  f'Wilcoxon p = {stats.wilcoxon(d).pvalue:.3f}')
+
+
+def measurement_errors():
+    """
+    底盘停稳时单帧标记测量的沿墙误差对标记横向位置的直线.
+
+    返回 [(标记高度, 帧数, 截距, 斜率, 斜率的自助样本)]；同一站的各帧不独立，自助法按站抽样。
+    """
+    out, rng = [], np.random.default_rng(0)
+    ids = {0: 1.505, 2: 2.105, 4: 2.705, 6: 0.905, 7: 3.305, 8: 3.905}
+    for name, z in (('low', 0.70), ('high', 0.95)):
+        stations = {}
+        root = os.path.join(HERE, 'runs_covered' if name == 'low' else 'runs_high')
+        for d in sorted(glob.glob(os.path.join(root, '*_s*'))
+                        + glob.glob(os.path.join(HERE, 'runs_height', f'strafe_{name}_s*'))):
+            if not os.path.exists(os.path.join(d, 'ekf_trace.csv.gz')):
+                continue
+            last = None
+            with gzip.open(os.path.join(d, 'ekf_trace.csv.gz'), 'rt', encoding='utf-8') as f:
+                for r in csv.DictReader(f):
+                    t, u, psi = (float(r[k]) for k in ('t', 'true_u', 'true_psi'))
+                    still = last and t > last[0] and abs(u - last[1]) < 0.003 * (t - last[0])
+                    last = t, u
+                    for tag in r['tag_xy'].split() if still else ():
+                        i, x, y = tag.split(':')
+                        right = -(float(y) * math.cos(psi) + float(x) * math.sin(psi))
+                        true = ids[int(i)] - TAGS['runs'][0] - u
+                        if abs(right - true) < 0.003:
+                            stations.setdefault((d, r['station']), []).append(
+                                (true, 1000 * (right - true)))
+        if stations:
+            groups = [np.array(g) for g in stations.values()]
+            data = np.vstack(groups)
+            slope, mean = np.polyfit(data[:, 0], data[:, 1], 1)
+            # 每站的 n、Σx、Σy、Σx²、Σxy，重抽时只需相加
+            total = np.array([[len(g), g[:, 0].sum(), g[:, 1].sum(), (g[:, 0] ** 2).sum(),
+                               (g[:, 0] * g[:, 1]).sum()] for g in groups])
+            n, sx, sy, sxx, sxy = np.array(
+                [total[rng.integers(0, len(total), len(total))].sum(axis=0)
+                 for _ in range(4000)]).T
+            out.append((z, len(data), mean, slope, (n * sxy - sx * sy) / (n * sxx - sx * sx)))
+    return out
+
+
 def print_directions(stations):
     """槽线覆盖率按槽的方向、按本站刀尖误差是否超过容差拆开（取样与容差同执行器：5 mm、3 mm）."""
     for root in TAGS:
@@ -461,6 +556,20 @@ def main():
     write('example_high.csv', example, example[0].keys())
     for r in example:
         print('示例墙', '  '.join(f'{k}={v}' for k, v in r.items()))
+    pairs = height_rows()
+    if pairs:
+        write('height_pairs.csv', pairs, pairs[0].keys())
+        for r in pairs:
+            print('两种高度', '  '.join(f'{k}={v}' for k, v in r.items()))
+        print_height(pairs)
+        still = measurement_errors()
+        for z, n, mean, slope, _ in still:
+            print(f'标记离地 {z:.2f} m，停稳时单帧标记测量的沿墙误差：{n} 帧，标记在正前方时 '
+                  f'{mean:+.2f} mm，每偏右 1 m 变化 {slope:+.2f} mm')
+        if len(still) == 2:
+            lo, hi = np.percentile(still[1][4] - still[0][4], [2.5, 97.5])
+            print(f'两种高度的斜率差 {still[1][3] - still[0][3]:+.2f} mm/m，'
+                  f'95 % 区间 {lo:+.2f} 至 {hi:+.2f}')
     tag_figure(stations, os.path.join(HERE, 'fig_tag_distance.png'))
 
 
