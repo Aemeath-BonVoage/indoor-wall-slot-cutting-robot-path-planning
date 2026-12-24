@@ -101,7 +101,7 @@ python3 src/scr_planner/scripts/plan_room.py --generate=7 /tmp/room7.yaml
 | 预设 | 标定数据 | 方法 | `t_settle` | `v_strafe` | `t_point` |
 |---|---|---|---|---|---|
 | `traj_v1`（默认，`TimeModel()`） | 当前默认执行路径：同 `align_v3`，机械臂为连续轨迹，`v_feed` = 0.05 m/s，4 次运行 44 站（[报告](../../docs/experiments/arm_trajectory/README.md)） | 分阶段，切割阶段对点数回归、进给取指令值（`traj`） | 4.77 s | 0.1036 m/s | 0.501 s |
-| `traj_v2` | 执行方式同 `traj_v1`，按现在的程序重新标定（仿真时钟、到位判定与传感器接收改动之后），8 次运行 100 站，含 1 m 以上的横移（[报告](../../docs/experiments/other_walls/README.md#51-耗时)） | 同 `traj_v1` | 5.21 s | 0.1002 m/s | 0.492 s |
+| `traj_v2` | 执行方式同 `traj_v1`，仿真时钟、到位判定与传感器接收改动之后重新标定，8 次运行 100 站，含 1 m 以上的横移，标记在 0.70 m（[报告](../../docs/experiments/other_walls/README.md#51-耗时)） | 同 `traj_v1` | 5.21 s | 0.1002 m/s | 0.492 s |
 | `cut_brick_v1` | 带切割力的切割参数（烧结砖，`v_feed` = 0.0055 m/s，定点保持为扰动观测器 + 前馈），4 次运行 44 站（[报告](../../docs/experiments/cutting_force/README.md)） | 同 `traj_v1` | 4.86 s | 0.0972 m/s | 5.134 s |
 | `align_v3` | 行为树 + 标记地图 + 横移比例估计 + 横移前回观测位姿，机械臂逐点执行，4 次运行 44 站 | 分阶段，切割阶段回归（`phases-reg`） | 4.70 s | 0.0971 m/s | 2.030 s |
 | `align_v2` | 行为树改造之前、精对位第二版，3 次运行 33 站 | 分阶段估计（`phases`） | 2.83 s | 0.0984 m/s | 2.049 s |
@@ -120,7 +120,7 @@ python3 src/scr_planner/scripts/calibrate_time_model.py <run_dir> [<run_dir> ...
 - `--compare`：在同一批数据上评估已有预设的每站 RMSE、平均偏差与各站耗时之和的误差；
 - `--loo`：逐次运行留一交叉验证。
 
-`align_v1`、`align_v2` 的数据来自早期配置（`/odom` 为真值），在当前默认路径上 `align_v2` 每次运行低估 18–21 s，只用于复现此前的报告；`align_v3` 的数据来自沿墙精度实验中默认配置的 4 次运行，在 5 次未参与标定的运行（含联合规划与规则路线）上各站之和的误差为 −1.7 … +0.7 s。执行路径或仿真配置改变后应用新的执行记录重新标定：`traj_v1` 标定之后程序有过改动，它对现在的运行少算 2 %–5 %，`traj_v2` 在没有参与标定的 6 次运行（任务与标定时相同，换了打滑种子）上相差 −1.1 % 至 +2.0 %。两者给出的方案几乎相同（400 面随机墙中有方案的 320 面，318 面相同或等价），默认值保留 `traj_v1`，使规划结果与存档的基准一致；预测耗时用 `traj_v2`。标定、样本外检验与联合规划的 Gazebo 执行见 [plan_validation](../../docs/experiments/plan_validation/README.md)，标定方法的演变见 [技术报告](../../docs/report/README.md#91-时间模型的标定) 9.1 节。
+`align_v1`、`align_v2` 的数据来自早期配置（`/odom` 为真值），在当前默认路径上 `align_v2` 每次运行低估 18–21 s，只用于复现此前的报告；`align_v3` 的数据来自沿墙精度实验中默认配置的 4 次运行，在 5 次未参与标定的运行（含联合规划与规则路线）上各站之和的误差为 −1.7 … +0.7 s。执行路径或仿真配置改变后应用新的执行记录重新标定：`traj_v1` 标定之后程序有过改动，它对此后的运行少算 1.5 %–5 %（标记在 0.70 m），`traj_v2` 在没有参与标定的 6 次运行（任务与标定时相同，换了打滑种子）上相差 −1.1 % 至 +2.0 %。两者给出的方案几乎相同（400 面随机墙中有方案的 320 面，318 面相同或等价），默认值保留 `traj_v1`，使规划结果与存档的基准一致；预测耗时用 `traj_v2`（标记贴在 0.95 m 时滑台多走的时间不含在内）。标定、样本外检验与联合规划的 Gazebo 执行见 [plan_validation](../../docs/experiments/plan_validation/README.md)，标定方法的演变见 [技术报告](../../docs/report/README.md#91-时间模型的标定) 9.1 节。
 
 其他脚本：`wall_benchmark.py`（规划器与施工规范的随机墙面对比）、`station_order_benchmark.py`（停靠站划分与顺序的离线对比）、`task_planning_benchmark.py` / `task_planning_report.py`（联合规划的批量基准与统计，见 [报告](../../docs/experiments/task_planning/README.md)；`--no-negotiate` 复现引入第二阶段之前的数据，`--feeds nearest` 改用就近引线）、`two_stage_report.py`（第二阶段、已发表基线与按总体的最优性证书）、`shared_window_check.py`（停靠站 DP 的“共用窗口边界”假设损失多少）、`plot_execution.py` / `plot_station_order.py`（作图）。
 

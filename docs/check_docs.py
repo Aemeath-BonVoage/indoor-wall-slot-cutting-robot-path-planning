@@ -6,8 +6,9 @@
   python3 docs/check_docs.py             # 两项都检查，有不符时返回 1
   python3 docs/check_docs.py --numbers   # 另外列出每个数字、来源文件与出现的文档
 
-只用标准库，不需要 ROS。数字由数据文件重新算出，再到文字里查找；它只说明文字与数据一致，
-不重做实验。没有列在 facts() 里的数字，来源写在对应的实验报告中。
+只用标准库，不需要 ROS。数字由数据文件重新算出，再到文字里查找，并核对出现的处数：同一个数写在
+几处时，只改错其中一处也能发现。它只说明文字与数据一致，不重做实验。没有列在 facts() 里的数字，
+来源写在对应的实验报告中。
 """
 import argparse
 import csv
@@ -22,6 +23,14 @@ import sys
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 ZH, EN = 'README.md', 'README.en.md'
 SUM, ABS = 'docs/report/summary_en.md', 'docs/report/abstract_en.md'
+# 同一个数在一份文档里不止一处时的处数；没有列出的应当只有一处
+TIMES = {
+    (ZH, '0.8 mm'): 2, (EN, '0.8 mm'): 2, (SUM, '0.8 mm'): 2,
+    (ZH, '4.3–5.5 mm'): 2, (EN, '4.3–5.5 mm'): 2, (SUM, '5.5 mm/s'): 4,
+    (ZH, '1.8 %'): 2, (EN, '1.8 %'): 2, (ZH, '154'): 2, (EN, '154'): 2,
+    (ZH, '−1.1'): 2, (EN, '−1.1'): 2, (ZH, '+2.0'): 2, (EN, '+2.0'): 2, (ABS, '4、10'): 2,
+    (ZH, '5 次在 ±2 % 以内'): 2,
+}
 
 
 # ---------------------------------------------------------------------------
@@ -118,6 +127,9 @@ def facts():
         f"{float(ours['pos_mean_mm']):.2f} ± {float(ours['pos_std_mm']):.2f} mm")
     add('对位误差，检测噪声 5 px 与 5 cm', f,
         f"{float(noisy['pos_mean_mm']):.1f} ± {float(noisy['pos_std_mm']):.1f} mm")
+    f = 'alignment_robustness/run_nominal_launch/trials.csv'
+    v = col(rows(f, condition='nominal', pipeline='v1'), 'after1s_pos_err_mm')
+    add('第一版宣布到位 1 s 后的误差', f, f'{st.mean(v):.1f} mm')
     f = 'fine_alignment/encoder_odometry.csv'
     r = rows(f, hold='both')[0]
     add('对位误差，里程计带误差（24 次）', f,
@@ -169,6 +181,11 @@ def facts():
     add('切完后 3 s 内的偏移，每次运行取最大：观测器加前馈 / PID', f,
         span(after['DOB+FF'], 1) + ' mm', span(after['PID'], 1) + ' mm', docs=(ZH, EN, SUM))
     add('同上，观测器 / 比例保持', f, span(after['DOB'], 1) + ' mm', span(after['P'], 0) + ' mm')
+    f = 'cutting_force/station_runs.csv'
+    v = col(rows(f, config='p_contact'), 'coverage')
+    add('带切削力时比例保持切到的槽线', f, span([100 * x for x in v], 0) + ' %')
+    v = col(rows(f, config='tool_contact'), 'tip_peak_all_mm')
+    add('观测器加前馈，力加在刀具上时切完后的偏移', f, span(v, 1) + ' mm')
     f = 'cutting_force/station_tip.csv'
     v = max(float(r['tip_depth_max_mm']) for r in rows(f)
             if r['config'] in ('dobff_f5.5_tool', 'tool_contact'))
@@ -200,6 +217,9 @@ def facts():
         (r['violating_without_50cm_rule'], r['n']), r['violating'])
     r = rows(f, method='cpp_rules', wall='all')[0]
     add('现在的规划器给出违规路线的墙', f, (r['violating'], r['n']))
+    f = 'cpp_planner/wall_results.csv'
+    v = [r['found'] for r in rows(f, method='cpp_rules')]
+    add('现在的规划器给出合规路线 / 报告没有路线的墙', f, (v.count('1'), v.count('0')))
     f = 'task_planning/two_stage/solved.csv'
     r, near = (rows(f, slots='all', feeds=k)[0] for k in ('random', 'nearest'))
     add('400 面随机墙：有方案 / 证明无解 / 没有结论', f,
@@ -237,6 +257,9 @@ def facts():
     f = 'arm_trajectory/runs_summary.csv'
     v = [float(r['stations_total_s']) for r in rows(f) if r['run'].startswith('cont_joint_')]
     add('示例墙的各站耗时，空切', f, f'{st.mean(v):.0f} s', docs=(ZH, EN, SUM))
+    f = 'execution_issues/runs/blas1_wall_s{}/stations.csv'
+    v = [sum(col(rows(f.format(s)), 'station_s')) for s in (41, 42)]
+    add('同上，用现在的程序', f.format('41、42'), f'{st.mean(v):.0f} s')
     f = 'cutting_force/station_runs.csv'
     rule, joint = (sum(col(rows(f, config='dobff_f5.5', plan=p), 'stations_total_s'))
                    for p in ('rule', 'joint'))
@@ -249,7 +272,7 @@ def facts():
     # ---- 六面新墙
     f = 'other_walls/runs_summary.csv'
     v = col(rows(f), 'time_error_pct')
-    add('新墙面的各站耗时比预测长', f, span(v, 1), docs=(SUM, ABS))
+    add('新墙面的各站耗时比预测长', f, span(v, 1), docs=(ZH, EN, SUM, ABS))
     r = [float(r['band_p95_mm']) / float(r['band_p5_mm']) for r in rows(f)]
     add('沿墙误差的预测区间，上下限之比', f, span(r, 0) + ' 倍', docs=(ZH,))
     add('沿墙误差的预测区间，上下限之比', f, (f'{min(r):.0f}', f'{max(r):.0f}'),
@@ -262,6 +285,9 @@ def facts():
     v = col(rows(f, check='held_out_runs'), 'error_pct')
     add('重新标定的时间模型在没有参与标定的运行上（最小 / 最大）', f, f'−{abs(min(v)):.1f}',
         f'+{max(v):.1f}', docs=(ZH, EN, SUM, ABS))
+    n = sum(abs(x) <= 2.0 for x in v)
+    add('其中误差在判据以内的次数', f, f'{n} 次在 ±2 % 以内', docs=(ZH,))
+    add('其中误差在判据以内的次数', f, f'{n} within ±2 %', docs=(EN,))
     f = 'other_walls/stations_summary.csv'
     data = rows(f)
     three = [r for r in data if r['root'] == 'runs']
@@ -273,13 +299,18 @@ def facts():
     high = rows(f)
     add('同上，六个标记铺满作业范围、贴在 0.95 m 高处', f,
         f"{max(col(high, 'tip_max_mm')):.1f} mm", docs=(ZH, EN, SUM, ABS))
+    low = {r['wall']: float(r['measured_s']) for r in rows('other_walls/covered_summary.csv')}
+    add('同上，各站耗时比贴在 0.70 m 时长', f,
+        span([100 * (float(r['measured_s']) / low[r['wall']] - 1) for r in high], 1))
     same = [r for r in rows('other_walls/runs_summary.csv')
             if (r['wall'], r['seed']) in {(h['wall'], h['seed']) for h in high}]
     add('同样的任务与种子，三个标记', 'other_walls/runs_summary.csv',
         f"{max(col(same, 'tip_max_mm')):.1f} mm")
     f = 'other_walls/example_high.csv'
     v = [float(r['tip_max_mm']) for r in rows(f) if float(r['tag_height_m']) > 0.9]
-    add('示例墙，三个标记贴在 0.95 m 高处', f, f'{max(v):.1f} mm', docs=(ZH,))
+    add('示例墙，三个标记贴在 0.95 m 高处', f, f'{max(v):.1f} mm', docs=(ZH, EN, SUM))
+    v = [float(r['measured_s']) for r in rows(f) if float(r['tag_height_m']) > 0.9]
+    add('同上，各站耗时', f, f'{st.mean(v):.0f} s')
 
     return out
 
@@ -294,20 +325,20 @@ def pattern(text):
 
 
 def check_numbers(verbose):
-    """返回文档中找不到的数字."""
+    """返回文档中找不到、或出现的处数与登记不同的数字."""
     bad, count, text = [], 0, {}
     for what, source, texts, docs in facts():
         shown = [t if isinstance(t, str) else '、'.join(str(x) for x in t) for t in texts]
         for t, name in zip(texts, shown):
             count += 1
-            missing = []
             for d in docs:
                 if d not in text:
                     with open(os.path.join(ROOT, d), encoding='utf-8') as f:
                         text[d] = f.read()
-                if not re.search(pattern(t), text[d]):
-                    missing.append(d)
-            bad += [f'{d}: 没有找到“{name}”（{what}，由 {source} 算出）' for d in missing]
+                found, due = len(re.findall(pattern(t), text[d])), TIMES.get((d, name), 1)
+                if found != due:
+                    bad.append(f'{d}: “{name}”应有 {due} 处，找到 {found} 处（{what}，由 {source} 算出；'
+                               '处数改变是有意的，就更新 TIMES）')
         if verbose:
             print(f"{' / '.join(shown)}\n    {what}\n    来源 {source}；见 {'、'.join(docs)}")
     return bad, count

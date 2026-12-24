@@ -49,7 +49,7 @@ ros2 run scr_planner execute_slot_plan.py <plan.yaml> <结果目录> --dry-run-g
 | `gazebo_params` | `scr_description/config/gazebo.yaml` | Gazebo 节点的参数文件，`/clock` 以 100 Hz 发布 |
 | `cutting_force`、`cutting_force_params`、`base_max_accel`、`base_max_ang_accel`、`base_friction_mu` | `false`，其余为空 | 切割力插件与力控底盘的驱动上限，见 [使用指南 2.5](../../docs/USER_GUIDE.md#25-切割力与定点保持的控制律) |
 
-默认参数下，示例墙 11 站中最大的到站误差（底盘，补偿前）为 1.6–2.5 mm，刀尖沿墙误差（补偿后）为 0.6–1.1 mm（4 次运行；只用一个标记、站间只靠里程计时两者都约 25 mm），见 [沿墙精度报告](../../docs/experiments/along_wall_accuracy/README.md)；到站时看不到标记的停靠站误差更大，见 [换墙面验证](../../docs/experiments/other_walls/README.md)。复现更早的多站数据时需要早期的站间语义（单标记、站间只用里程计），参数文件的生成方法见 [使用指南 6.4](../../docs/USER_GUIDE.md#64-定位标记地图与横移比例估计)。
+默认参数下，示例墙 11 站中最大的到站误差（底盘，补偿前）为 1.2–2.5 mm，刀尖沿墙误差（补偿后）为 0.3–1.1 mm（8 次运行；只用一个标记、站间只靠里程计时两者都约 25 mm），见 [沿墙精度报告](../../docs/experiments/along_wall_accuracy/README.md)；到站时看不到标记的停靠站误差更大，见 [换墙面验证](../../docs/experiments/other_walls/README.md)。复现更早的多站数据时需要早期的站间语义（单标记、站间只用里程计），参数文件的生成方法见 [使用指南 6.4](../../docs/USER_GUIDE.md#64-定位标记地图与横移比例估计)。
 
 技能服务器的局部闭环里程计 `odom_topic` 由本 launch 自动设置：`base_control:=ros2_control localization:=ekf` 时为 `/wheel/odom`，其余情况为 `/odom`。
 

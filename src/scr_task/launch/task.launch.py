@@ -41,8 +41,8 @@ def generate_launch_description():
     # 名字，ros2 param set /task_skills 的请求会由其中任意一个应答。节点名在代码中给出
     skills = Node(
         package='scr_arm_controller', executable='task_skill_server',
-        # 矩阵最大 9 × 9。OpenBLAS 解右端多于一列的方程时不论大小都用多线程，工作线程在两次
-        # 调用之间空转，占去约 2 个核
+        # 滤波的矩阵最大 9 × 9，用不上多线程。OpenBLAS 解右端多于一列的方程时不论大小都用多线程，
+        # 工作线程在两次调用之间空转，占去约 2 个核
         additional_env={'OPENBLAS_NUM_THREADS': '1'},
         # 后面的文件覆盖前面的：alignment_params 指向的文件里若带 arm_motion 段，以它为准
         output='screen', parameters=[LaunchConfiguration('arm_motion_params'),

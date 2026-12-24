@@ -349,8 +349,8 @@ TIME_MODELS = {
     # 执行方式同 traj_v1；仿真时钟、到位判定与传感器接收改动之后按现在的程序重新标定，标定数据含
     # 1 m 以上的横移：other_walls/runs 第一轮（种子 31–36）与 execution_issues/runs/
     # clock100_wall_s41、_s42 共 100 站，method traj --feed=0.05，每站 RMSE 0.41 s，逐次运行留一
-    # 交叉验证 0.42 s。在没有参与标定的 6 次运行上，各站耗时之和相差 −1.1 % 至 +2.0 %。预测现在的
-    # 耗时用它；规划基准仍按 traj_v1 计算，两者给出的方案几乎相同（见 other_walls 5.1 节）
+    # 交叉验证 0.42 s。在没有参与标定的 6 次运行上，各站耗时之和相差 −1.1 % 至 +2.0 %。标定时标记都在
+    # 0.70 m；贴到 0.95 m 后滑台多走的时间不含在内。预测现在的耗时用它；规划基准仍按 traj_v1 计算，两者给出的方案几乎相同（见 other_walls 5.1 节）
     'traj_v2': TimeModel(t_settle=5.21, v_strafe=0.1002, t_point=0.492),
     # 带切割力的切割参数（scr_arm_controller/config/arm_motion_cutting.yaml：烧结砖，进给由
     # 切割力模型限制为 5.5 mm/s、下刀 2.5 mm/s，进给建立 2 s，接触点停顿，切完等待 1 s；

@@ -10,7 +10,7 @@ The simulated robot has a mecanum base, which can drive sideways, and an arm wit
 
 ![Robot at the wall](../experiments/demo/demo_cut.png)
 
-*Figure 1: A dry cut in Gazebo. Top: the robot at station 9 of 11. Bottom: the wall from the front, planned slots white, true tool-tip path orange, one coloured band per station. The upper slot crosses two tags, which a real cut would destroy; later runs hang them at 0.95 m, out of reach.*
+*Figure 1: A dry cut in Gazebo. Top: the robot at station 9 of 11. Bottom: the wall, planned slots white, true tool-tip path orange, one coloured band per station. A real cut would destroy the two tags on the upper slot; two runs with tags at 0.95 m, out of reach, stayed within 0.8 mm.*
 
 ![Pipeline](fig_pipeline.png)
 
