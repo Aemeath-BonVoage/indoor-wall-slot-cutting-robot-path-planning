@@ -141,6 +141,8 @@ def main():
             rows += align_run(d)
     # 两个工具按文档默认的 /odom（EKF，仿真中 10 Hz）运行：精对位得不到测量，只比较示教中的保持
     for d in sorted(glob.glob(os.path.join(RUNS, 'hold_odom10_*'))):
+        if '_guard_' in os.path.basename(d):
+            continue                                  # 加上里程计频率检查之后的运行，不属于这组对照
         if os.path.exists(os.path.join(d, 'summary.yaml')):
             rows += [dict(r, path='teach_odom10') for r in align_run(d) if r['path'] == 'teach']
     fields = list(dict.fromkeys(k for r in rows for k in r))

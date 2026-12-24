@@ -3,7 +3,9 @@
 带切割力的整墙切割试验的指标（真值）：刀尖偏移、底盘漂移、切削力核对.
 
   python3 station_metrics.py runs/<运行名> [...]            # 打印每次运行的指标
-  python3 station_metrics.py --csv station_runs.csv runs/*_s?   # 汇总成一张表
+  python3 station_metrics.py --csv metrics.csv runs/*_s?   # 汇总成一张表
+
+提交的 station_runs.csv 由 gazebo_analysis.py 生成（多出配置、规划与种子三列）。
 
 数据来自 execute_slot_plan.py 的输出：tool_trace.csv（20 Hz：刀尖墙面坐标、阶段、底盘真值
 位置与朝向）、wrench.csv（50 Hz：插件施加的力旋量与执行器预计的力旋量）、summary.yaml

@@ -29,8 +29,8 @@ def main():
                     + glob.glob(os.path.join(EXP, 'along_wall_accuracy', 'runs', '*',
                                              'stations.csv'))):
         exp, run = f.split(os.sep)[-4], f.split(os.sep)[-2]
-        if run.startswith(('v1_', 'oldsim_')):
-            continue                                  # 仿真配置 v1 / 更早的运行不计
+        if run.startswith(('v1_', 'oldsim_')) or run.endswith('_cont'):
+            continue                                  # 仿真配置 v1、更早的运行与连续轨迹的演示不计
         for r in csv.DictReader(open(f)):
             try:
                 ex = float(r['cut_s']) - (1.02 + 2.029 * int(r['points']))

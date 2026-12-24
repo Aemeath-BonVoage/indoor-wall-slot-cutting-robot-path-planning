@@ -74,7 +74,7 @@ EXPERIMENTS = ('along_wall_accuracy/runs', 'plan_validation/runs', 'arm_trajecto
                'cutting_force/runs', 'execution_issues/runs', 'tag_map_estimation/gazebo_runs',
                'tag_map_estimation/gazebo_runs_defaults')
 DEFAULTS = 'tag_map_estimation/gazebo_runs_defaults'
-LATER = re.compile(r'(clock100_wall_|mu0\.|[a-z]+_contact_)')
+LATER = re.compile(r'(clock100_wall_|blas1_|mu0\.|[a-z]+_contact_)')
 LIMIT = 6.0             # 图 (b) 的坐标范围（mm）
 STANDOFF = 0.70         # 精对位的目标离墙距离（米）
 # 标记间距 0.6 m + 横移比例估计的各组
