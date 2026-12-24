@@ -4,7 +4,8 @@
 
   python3 check.py        # 读取 runs/*/ 与 runs_covered/*/，写 runs_summary.csv、covered_summary.csv、
                           # stations_summary.csv、fig_other_walls.{png,pdf}、fig_tag_distance.{png,pdf}
-  python3 check.py --conflicts   # 增加的三个标记与六份规划的槽线是否冲突（重新规划以取得槽线，约 1 min）
+  python3 check.py --conflicts   # 六个标记在两种高度上与六份规划的槽线是否冲突（重新规划以取得槽线，约 1 min）
+  python3 check.py --lift        # 标记与观测位姿抬高后每站多用的换位时间（按轨迹限值计算），写 high_lift.csv
 
 判据取自 predict.py（运行前定下）：
   耗时    各站耗时之和与预测相差不超过 2 %；
@@ -21,7 +22,8 @@ time_model.csv 为重新标定的检验，同样在看到结果之后加入：he
 
 runs_covered/ 是标记铺满作业范围（tags_covered.yaml）时同样六面墙、同样打滑种子的运行（README 第 6 节）。
 判据同样在运行前定下：每次运行、每一站的刀尖沿墙误差（补偿后）都不超过 3 mm，即槽线覆盖率的容差。离线的
-预测取自 far_stations.csv 的 covered 行。
+预测取自 far_stations.csv 的 covered 行。runs_high/ 与之相同，只是标记贴在 0.95 m 高处（tags_high.yaml，
+README 第 6.3 节）；画面的几何不变，预测与判据也不变。
 """
 import csv
 import gzip
@@ -46,7 +48,9 @@ ROLES = ('left', 'strafe', 'bearing', 'dense', 'outside', 'negotiated')
 TIME_TOL = 0.02
 SAME_VERSION = ('clock100_wall_s41', 'clock100_wall_s42')      # 在 execution_issues/runs 下
 LEVER = 0.69                  # m，空切时刀尖在底盘中心前方的距离（站距 0.70 − 间隙 0.01）
-TAGS = {'runs': (1.505, 2.105, 2.705), 'runs_covered': (0.905, 1.505, 2.105, 2.705, 3.305, 3.905)}
+SIX = (0.905, 1.505, 2.105, 2.705, 3.305, 3.905)
+TAGS = {'runs': (1.505, 2.105, 2.705), 'runs_covered': SIX, 'runs_high': SIX}
+SUMMARY = {'runs_covered': 'covered_summary.csv', 'runs_high': 'high_summary.csv'}
 TOL = 3.0                     # mm，槽线覆盖率的容差
 NEAR = 0.35                   # m，分组用的距离：到站处能看到标记的范围（左 0.38、右 0.44 m）以内，留有余量
 SEEN = 1e-3                   # m，到站时自上次标记更新以来的行程小于它，算作到站处看得到标记
@@ -169,15 +173,16 @@ def station_rows(root):
     return out
 
 
-def covered_rows(stations, three_tags, n_stations):
+def covered_rows(root, stations, three_tags, n_stations):
     """标记铺满时每次运行一行，与离线预测、与同一种子三个标记的运行并列；n_stations：墙 → 站数."""
+    stations = [r for r in stations if r['root'] == root]
     pred = {r['wall']: r for r in rows_of(os.path.join(HERE, 'far_stations.csv'))
             if r['config'] == 'covered'}
     before, out = {(r['wall'], r['seed']): r for r in three_tags}, []
     for wall in ROLES:
         for seed in sorted({r['seed'] for r in stations if r['wall'] == wall}):
             tip = [abs(r['tip_mm']) for r in stations if (r['wall'], r['seed']) == (wall, seed)]
-            with open(os.path.join(HERE, 'runs_covered', f'{wall}_s{seed}', 'summary.yaml'),
+            with open(os.path.join(HERE, root, f'{wall}_s{seed}', 'summary.yaml'),
                       encoding='utf-8') as f:
                 s = yaml.safe_load(f)
             b, p = before.get((wall, seed), {}), pred[wall]
@@ -219,12 +224,43 @@ def print_groups(stations):
 
 def print_pairs(stations):
     """标记铺满前后同一面墙、同一种子、同一站的刀尖误差之差（mm），只看原来就在标记附近的站."""
-    before = {(r['wall'], r['seed'], r['station']): r for r in stations if r['root'] == 'runs'}
-    e = [abs(abs(r['tip_mm']) - abs(b['tip_mm'])) for r in stations if r['root'] == 'runs_covered'
-         for b in [before[r['wall'], r['seed'], r['station']]] if b['tag_distance_m'] <= NEAR]
-    if e:
-        print(f'原来的三个标记 {NEAR} m 以内的 {len(e)} 站，铺满前后刀尖误差之差：中位数 '
-              f'{statistics.median(e):.2f}、最大 {max(e):.2f} mm')
+    at = {root: {(r['wall'], r['seed'], r['station']): r for r in stations if r['root'] == root}
+          for root in TAGS}
+
+    def pairs(a, b, inside):
+        return [abs(abs(r['tip_mm']) - abs(at[a][k]['tip_mm'])) for k, r in at[b].items()
+                if k in at[a] and inside(at[a][k])]
+    for a, b, inside, text in (
+            ('runs', 'runs_covered', lambda r: r['tag_distance_m'] <= NEAR,
+             f'原来的三个标记 {NEAR} m 以内的站，铺满前后'),
+            ('runs_covered', 'runs_high', lambda r: True, '标记离地 0.70 m 与 0.95 m')):
+        e = pairs(a, b, inside)
+        if e:
+            print(f'{text}刀尖误差之差：{len(e)} 站，中位数 {statistics.median(e):.2f}、最大 '
+                  f'{max(e):.2f} mm')
+
+
+def example_rows():
+    """原来的示例墙：三个标记离地 0.70 m（execution_issues）与 0.95 m 的运行，逐次一行."""
+    out = []
+    for height, root, name in (
+            (0.70, os.path.join(HERE, '..', 'execution_issues', 'runs'), 'clock100_wall_s{}'),
+            (0.95, os.path.join(HERE, 'runs_example_high'), 'example_s{}')):
+        for seed in (41, 42):
+            d = os.path.join(root, name.format(seed))
+            if not os.path.exists(os.path.join(d, 'summary.yaml')):
+                continue
+            st = rows_of(os.path.join(d, 'stations.csv'))
+            with open(os.path.join(d, 'summary.yaml'), encoding='utf-8') as f:
+                s = yaml.safe_load(f)
+            tip = tip_errors(st, LEVER)[0]
+            out.append(dict(
+                tag_height_m=height, seed=seed, stations_done=s['stations_done'],
+                tip_max_mm=round(float(max(map(abs, tip))), 2),
+                arrival_max_mm=round(max(abs(float(r['lateral_mm'])) for r in st), 2),
+                coverage=s['coverage'], measured_s=s['stations_total_s'],
+                recoveries=s['recoveries']))
+    return out
 
 
 def print_directions(stations):
@@ -266,7 +302,7 @@ def piece_coverage(d, station, cache={}):
 
 
 def tag_conflicts():
-    """把铺满作业范围时增加的标记作为障碍加入墙面，检查原来的槽线是否冲突."""
+    """把铺满作业范围的六个标记作为障碍加入墙面，检查原来的槽线是否冲突."""
     import select_walls as sw
     planner, robot = sw.OrientedAStar(), sw.sp.RobotModel()
     tm = sw.sp.TimeModel.preset(sw.TIME_MODEL)
@@ -274,11 +310,34 @@ def tag_conflicts():
         with open(os.path.join(HERE, 'walls', f'{name}.yaml'), encoding='utf-8') as f:
             scene, wall = sw.sp.scene_from_config(yaml.safe_load(f))
         slots, _ = sw.tp.joint_routes(scene, wall, robot, planner, tm, sw.MARKER_U, stats={})
-        scene.obstacles = list(scene.obstacles) + [
-            sw.wr.Rect(round(100 * u) - 6, 64, 12, 12, 'box', f'AprilTag u = {u}')
-            for u in TAGS['runs_covered'] if u not in TAGS['runs']]
-        bad = {k: v for k, v in sw.tp.plan_violations(scene, slots, robot).items() if v}
-        print(f'{name}：{bad or "没有冲突"}', flush=True)
+        wall_only = [o for o in scene.obstacles if not o.label.startswith('AprilTag')]
+        for v in (70, 95):                                   # 标记中心离地的高度（cm）
+            scene.obstacles = wall_only + [
+                sw.wr.Rect(round(100 * u) - 6, v - 6, 12, 12, 'box', f'AprilTag u = {u}')
+                for u in SIX]
+            bad = {k: n for k, n in sw.tp.plan_violations(scene, slots, robot).items() if n}
+            print(f'{name}，标记离地 {v / 100:.2f} m：{bad or "没有冲突"}', flush=True)
+
+
+def lift_times():
+    """标记与观测位姿抬高 0.25 m 后，各站第一段换位（观测位姿 → 第一个机械臂点）多用的时间."""
+    sys.path.insert(0, os.path.join(HERE, '..', '..', '..', 'src', 'scr_arm_controller'))
+    from scr_arm_controller.arm_trajectory import (ARM_MOTION_PARAMS, limits_from_params,
+                                                   segment_time)
+    from scr_arm_controller.cut_schedule import ARM_X0, ARM_Y0, ARM_Z0
+    limits, out = limits_from_params(ARM_MOTION_PARAMS), []
+    plans = [(w, os.path.join(HERE, 'plans', f'{w}.yaml')) for w in ROLES] + [
+        ('example', os.path.join(HERE, '..', 'plan_validation', 'plans', 'plan_joint.yaml'))]
+    for name, path in plans:
+        with open(path, encoding='utf-8') as f:
+            first = [s['points'][0] for s in yaml.safe_load(f)['stations']]
+        low, high = (sum(segment_time('rapid', (lift, 0.0, 0.02, 0.0), (
+            q['z'] - ARM_Z0, ARM_Y0 - q['y'], ARM_X0 - q['x'], math.radians(q['rotation'])),
+            limits) for q in first) for lift in (-0.15, 0.10))
+        out.append(dict(wall=name, stations=len(first), first_move_low_s=round(low, 2),
+                        first_move_high_s=round(high, 2), extra_s=round(high - low, 2)))
+        print('  '.join(f'{k}={v}' for k, v in out[-1].items()))
+    write('high_lift.csv', out, out[0].keys())
 
 
 def tag_figure(stations, out):
@@ -287,7 +346,8 @@ def tag_figure(stations, out):
     fig, a = fs.subplots(1, 1, width='single', height=2.5)
     a.axhline(TOL, color=fs.GREY, lw=0.6, ls=':')
     for root, role, name in (('runs', 'baseline', 'three tags'),
-                             ('runs_covered', 'proposed', 'tags along the whole range')):
+                             ('runs_covered', 'proposed', 'six tags at 0.70 m'),
+                             ('runs_high', 'alt', 'six tags at 0.95 m, above the reach')):
         r = [x for x in stations if x['root'] == root]
         if r:
             a.plot([x['tag_distance_m'] for x in r], [abs(x['tip_mm']) for x in r],
@@ -352,6 +412,8 @@ def figure(rows, pred, held_out, out):
 def main():
     if '--conflicts' in sys.argv[1:]:
         return tag_conflicts()
+    if '--lift' in sys.argv[1:]:
+        return lift_times()
     pred = {r['name']: r for r in rows_of(os.path.join(HERE, 'predictions.csv'))}
     bands = {}
     for r in rows_of(os.path.join(HERE, 'predictions_stations.csv')):
@@ -382,12 +444,16 @@ def main():
     print_groups(stations)
     print_pairs(stations)
     print_directions(stations)
-    covered = covered_rows([r for r in stations if r['root'] == 'runs_covered'], rows,
-                           {w: int(pred[w]['stations']) for w in ROLES})
-    if covered:
-        write('covered_summary.csv', covered, covered[0].keys())
-        for r in covered:
-            print('  '.join(f'{k}={v}' for k, v in r.items()))
+    for root, name in SUMMARY.items():
+        covered = covered_rows(root, stations, rows, {w: int(pred[w]['stations']) for w in ROLES})
+        if covered:
+            write(name, covered, covered[0].keys())
+            for r in covered:
+                print(root, '  '.join(f'{k}={v}' for k, v in r.items()))
+    example = example_rows()
+    write('example_high.csv', example, example[0].keys())
+    for r in example:
+        print('示例墙', '  '.join(f'{k}={v}' for k, v in r.items()))
     tag_figure(stations, os.path.join(HERE, 'fig_tag_distance.png'))
 
 

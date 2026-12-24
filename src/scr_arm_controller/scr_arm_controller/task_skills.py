@@ -92,9 +92,12 @@ ALIGNMENT_PARAMS = {
     'fold_residual': True,             # 多站：以估计的标记位置（而非停车位姿）为墙面坐标原点
     # 多站：站间横移与到站残差测量时，视野内的定位标记继续参与沿墙位置更新
     'strafe_tag_updates': True,
-    # 横移前机械臂先回观测位姿（滑台 observe_joint1、伸缩轴缩回），使墙上的标记处在画面内、
+    # 横移前机械臂先回观测位姿（滑台 observe_joint1，伸缩轴缩回），使墙上的标记处在画面内、
     # 不被机械臂遮挡；只在 strafe_tag_updates 时生效。切割位姿下滑台较低，标记落在画面上沿外
     'observe_between_stations': True,
+    # 观测位姿的滑台高度（米），精对位与横移时使用。相机随滑台升降（离地 0.65 + joint1），标记中心
+    # 比相机高 0.20 m 时成像在机械臂遮挡区之上：标记离地 v 时取 v − 0.85
+    'observe_joint1': -0.15,
     # 标记地图（tag_map.py 的 YAML；相对路径按本包 config 目录解析）。空串 = 只有 tag_id
     # 一个标记，站间沿墙位置只能由里程计外推
     'tag_map': 'tag_map.yaml',
@@ -222,7 +225,6 @@ class CuttingSkills(Node):
         self.angle_tolerance = math.radians(1.0)   # 1°
         # 对位模式：'visual' = AprilTag + 激光 EKF；'visual_v1' = 第一版色块 PBVS；'odom' = 里程计 + 已知标记坐标
         self.positioning_mode = 'visual'
-        self.observe_joint1 = -0.15                # 视觉伺服时的滑台高度（避开机械臂自遮挡）
         self.odom_bias = (0.0, 0.0, 0.0)           # 实验用：注入里程计漂移 (dx, dy, dyaw)
         # 接近墙面时机械臂完全缩回（joint3 = +0.02 → 刀具前端距底盘中心 0.676 m），
         # 切割时再伸出；对位距离 0.70 m 时留出约 2.4 cm 间隙
@@ -254,6 +256,7 @@ class CuttingSkills(Node):
             self.declare_parameter('alignment.' + k, v)
         self.align_cfg = {k: self.get_parameter('alignment.' + k).value
                           for k in ALIGNMENT_PARAMS}
+        self.observe_joint1 = float(self.align_cfg['observe_joint1'])
         for k, v in ARM_MOTION_PARAMS.items():
             self.declare_parameter('arm_motion.' + k, v)
         self.last_trajectory = None     # 最近一次连续轨迹（arm_trajectory.ArmTrajectory）

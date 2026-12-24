@@ -373,7 +373,8 @@ ros2 run scr_arm_controller navigation_cutting_task task_at_target.yaml
 | `alignment.fold_residual` | `true` | 多站执行以 EKF 估计的标记位置为墙面原点；`false` 为第一版语义（以停车位姿为原点），用于消融 |
 | `alignment.tag_map` | `tag_map.yaml` | 标记地图文件（[6.4](#64-定位标记地图与横移比例估计)）。相对路径按 `scr_arm_controller` 包的 `config/` 解析，也可用绝对路径或 `~`；空串表示只有 `tag_id` 一个标记 |
 | `alignment.strafe_tag_updates` | `true` | 站间横移与到站残差测量时，画面中的地图标记继续更新沿墙位置；`false` 时站间沿墙位置只由里程计外推 |
-| `alignment.observe_between_stations` | `true` | 横移前机械臂回到观测位姿（滑台 −0.15 m、伸缩轴缩回），使墙上的标记处在画面内；只在 `strafe_tag_updates` 时生效，每站约多 2 s |
+| `alignment.observe_between_stations` | `true` | 横移前机械臂回到观测位姿（伸缩轴缩回），使墙上的标记处在画面内；只在 `strafe_tag_updates` 时生效，每站约多 2 s |
+| `alignment.observe_joint1` | −0.15 m | 观测位姿的滑台高度，精对位与横移时使用。标记中心离地 v 时取 v − 0.85（滑台行程 −0.35 至 0.20 m，对应 v = 0.50–1.05 m） |
 | `alignment.estimate_scale` | `true` | 把里程计横移比例修正 `s`（真实横移 = (1 + s) × 里程计横移）作为 EKF 的第四个状态在线估计 |
 | `alignment.scale_init / scale_sigma` | 0.0 / 0.05 | `s` 的先验均值与标准差；有离线标定值时可填入 `scale_init` |
 | `alignment.estimate_tag_map` | `true` | 把非参考标记的沿墙位置作为 EKF 状态在线估计，地图文件中的位置只作先验（[报告](experiments/tag_map_estimation/README.md)）。只在 `estimate_scale` 同时开启时生效，否则报错并按已知地图处理；`false` = 地图位置视为已知常数 |
@@ -410,7 +411,8 @@ tag_map:
 
 - **间距不超过相机的可见窗口**：离墙 0.70 m、观测位姿下，标记在底盘相对它 −0.39 … +0.44 m 内可用（约 0.83 m 宽）。间距 0.6 m 时每个停靠站都有可见标记；0.3 m 没有可区分的改善；1.2 m 留下 0.37 m 的无标记区，区内误差回到只用里程计时的水平；
 - **记录实际粘贴位置**：地图位置误差几乎一比一进入结果（±3 mm 的记录偏差使最大到站误差由 2.8 mm 增大到 5.2 mm，底盘，补偿前），标记贴好后应测量其位置，`sigma_position` 填测量的不确定度；
-- **高度与观测位姿一致**：标记中心离地 0.70 m，配合 `observe_between_stations`。切割位姿下滑台较低，标记会落到画面上沿之外；
+- **高度与观测位姿一致**：相机随滑台升降，标记中心要比观测位姿下的相机高 0.20 m，默认 0.70 m 对应 `alignment.observe_joint1` = −0.15 m。切割位姿下滑台较低，标记会落到画面上沿之外；
+- **贴在机械臂可达高度以上，就不会挡住槽线**：可达高度为 0.27–0.80 m，默认的 0.70 m 在其中，标记要作为障碍参与规划。改贴到 0.95 m 并把 `alignment.observe_joint1` 设为 0.10 后，标记与任何一条槽都不冲突，代价是滑台多走一段，每站平均多用约 0.3–1 s（[新墙面报告 6.3 节](experiments/other_walls/README.md#63-把标记贴到可达高度以上)）；
 - **比例估计需要带标记的横移**：只有一个标记时，前几站在其视野内的净横移（本例约 0.66 m）把 `s` 估计到 σ ≈ 0.3 %，之后的外推误差按 σ_s × 外推距离增长（每米约 3 mm）。多标记 + 比例估计（默认）不依赖这一条件。
 
 | 配置（11 站，各 2 次运行） | 最大到站误差（底盘，补偿前） | 总耗时 |

@@ -1,0 +1,14 @@
+# 同 tags_covered.yaml，标记中心由离地 0.70 m 改到 0.95 m：高于机械臂的可达高度
+# （0.27–0.80 m），不会与槽线冲突。观测位姿的滑台取 0.10 m，见 README 第 6.3 节
+tag_map:
+  family: tag36h11
+  size: 0.1
+  reference_id: 0
+  sigma_position: 0.002
+  tags:
+  - {id: 6, u: -0.6, v: 0.95}
+  - {id: 0, u: 0.0, v: 0.95}
+  - {id: 2, u: 0.6, v: 0.95}
+  - {id: 4, u: 1.2, v: 0.95}
+  - {id: 7, u: 1.8, v: 0.95}
+  - {id: 8, u: 2.4, v: 0.95}

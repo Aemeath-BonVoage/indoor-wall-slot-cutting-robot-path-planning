@@ -3,6 +3,7 @@ import math
 import os
 
 import pytest
+import yaml
 
 from scr_arm_controller.tag_map import resolve_path, TagMap
 
@@ -86,3 +87,14 @@ def test_resolve_path():
     assert resolve_path('/a/b.yaml', '/cfg') == '/a/b.yaml'
     assert resolve_path('tag_map.yaml', '/cfg') == '/cfg/tag_map.yaml'
     assert resolve_path('~/maps/a.yaml', '/cfg') == os.path.expanduser('~/maps/a.yaml')
+
+
+def test_observation_height_fits_the_default_map():
+    """观测位姿的滑台高度与默认地图中标记的高度成对：joint1 = v − 0.85."""
+    config = os.path.join(os.path.dirname(__file__), '..', 'config')
+    with open(os.path.join(config, 'tag_map.yaml'), encoding='utf-8') as f:
+        tags = yaml.safe_load(f)['tag_map']['tags']
+    with open(os.path.join(config, 'fine_alignment.yaml'), encoding='utf-8') as f:
+        align = yaml.safe_load(f)['/**']['ros__parameters']['alignment']
+    assert all(math.isclose(t['v'] - 0.85, align['observe_joint1'], abs_tol=1e-9)
+               for t in tags)

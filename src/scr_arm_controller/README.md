@@ -22,7 +22,7 @@
 | `visual_servo_ros.py` | `WallMarkerServo`：订阅激光、图像、相机内参，查询 TF，输出滤波后的墙面与标记测量（检测画面中全部地图内 ID）；包含主点修正 | 是 |
 | `background_node.py` | `BackgroundNode`：在自己的线程里接收数据的节点；里程计 / 激光 / TF 一个，图像与标记检测一个，不受技能执行与检测耗时的影响（[原因](../../docs/experiments/execution_issues/README.md)第 11 节） | 是 |
 | `base_hold.py` | `BaseHold`：定点保持，每收到一帧里程计（50 Hz）计算一次指令，并用真值记录保持期间的最大漂移；参数 `hold.mode` 选择控制律 `dob`（默认）/ `p` / `pi` / `pid` / `lqg`，里程计丢帧或较慢时按实际间隔推进观测器，`hold.feedforward_topic` 接收预计的切削力旋量作前馈（Gazebo 中的验证见[报告](../../docs/experiments/cutting_force/README.md)第 10 节） | 是 |
-| `hold_supervision.py` | 纯算法：切割期间对定点保持的监督 `HoldSupervisor`。底盘被推开（里程计）、打滑（激光与里程计不一致）或测量中断时给出原因，技能层据此中止切割、沿伸缩轴退刀、按激光重新确定墙面，并报告失败 | 否 |
+| `hold_supervision.py` | 纯算法：切割期间对定点保持的监督 `HoldSupervisor`。底盘被推开（里程计）、打滑（激光与里程计不一致）或测量中断时给出原因，技能层据此中止切割、沿伸缩轴退刀，等底盘停稳后按激光重新确定墙面，并报告失败 | 否 |
 | `arm_trajectory.py` | 整站机械臂连续轨迹的时间参数化：各直线段为静止到静止的 S 形（或梯形）速度曲线，切割段按进给、空行程按各轴限值，下刀后等待（[报告](../../docs/experiments/arm_trajectory/README.md)） | 否 |
 | `cutting_force.py` | 切割力模型：刀片受力、底盘力旋量、轮压与所需摩擦系数，以及由主轴功率、轮地摩擦与定点保持能力给出的进给上限 `feed_limit`（[报告](../../docs/experiments/cutting_force/README.md)） | 否 |
 | `cut_schedule.py` | 一个停靠站的切削状态时间表：由连续轨迹给出每个时刻的切深、进给与预计的底盘力旋量；下刀段在接触点的拆分 | 否 |
@@ -77,7 +77,8 @@ ros2 launch scr_task task.launch.py alignment_params:=<yaml> odom_topic:=/wheel/
 | `fold_residual` | `true` | 多站执行以 EKF 估计的标记位置为墙面原点；`false` 以停车位姿为原点（第一版语义，消融用） |
 | `tag_map` | `tag_map.yaml` | 标记地图；相对路径按本包 `config/` 解析，也可用绝对路径或 `~`；空串 = 只有 `tag_id` 一个标记 |
 | `strafe_tag_updates` | `true` | 站间横移与到站残差测量时，画面中的地图标记继续更新沿墙位置；`false` 时站间沿墙位置只由里程计外推 |
-| `observe_between_stations` | `true` | 横移前机械臂回观测位姿（滑台 −0.15 m、伸缩轴缩回，每站约 2 s），使标记处在画面内；只在 `strafe_tag_updates` 时生效 |
+| `observe_between_stations` | `true` | 横移前机械臂回观测位姿（伸缩轴缩回，每站约 2 s），使标记处在画面内；只在 `strafe_tag_updates` 时生效 |
+| `observe_joint1` | −0.15 m | 观测位姿的滑台高度，精对位与横移时使用：标记中心离地 v 时取 v − 0.85 |
 | `estimate_scale` | `true` | 在线估计里程计横移比例修正 `s`（EKF 第四个状态） |
 | `scale_init` / `scale_sigma` | 0.0 / 0.05 | `s` 的先验均值与标准差（可填离线标定值）；`s` 的随机游走 0.002 /√m 在 `WallEKF` 中固定 |
 
@@ -92,7 +93,7 @@ tag_map:
   reference_id: 0            # 墙面坐标原点，u 必须为 0；缺省时取最小 ID
   sigma_position: 0.002      # 相对参考标记的位置误差（米，1σ）；可在单个标记上用 sigma 覆盖
   tags:
-    - {id: 0, u: 0.0, v: 0.70}   # u：沿墙位置，面向墙面向右为正；v：离地高度，只作记录
+    - {id: 0, u: 0.0, v: 0.70}   # u：沿墙位置，面向墙面向右为正；v：离地高度，只作记录（观测高度见 observe_joint1）
     - {id: 2, u: 0.6, v: 0.70}
     - {id: 4, u: 1.2, v: 0.70}
 ```
@@ -139,7 +140,7 @@ ros2 run scr_arm_controller navigation_cutting_task task_at_target.yaml
 | `points`、`motion.{duration, return_home}` | 切割点（`base_link` 坐标，`rotation` 单位为度，至少 2 个）与运动参数 |
 | `motion.dry_run_gap` | 空切间隙（米）：切深处的点后移，刀尖停在墙前该距离 |
 
-示例文件中的 `position_tolerance`、`angle_tolerance_deg`、`observe_joint1`、`base_hold`、`scanning.z_*` 来自早期的顺序程序，当前执行路径不读取（对应值由技能服务器内置，扫描与切割期间始终定点保持）。
+示例文件中的 `position_tolerance`、`angle_tolerance_deg`、`observe_joint1`、`base_hold`、`scanning.z_*` 来自早期的顺序程序，当前执行路径不读取（对应值由技能服务器给出，其中观测高度为参数 `alignment.observe_joint1`；扫描与切割期间始终定点保持）。
 
 多站开槽规划文件由 `scr_planner/scripts/plan_wall_slots.py` 生成，客户端选项 `--dry-run-gap=<m>`、`--max-strafe=<m>`（默认 1.5 m）、`--no-compensation`、`--bt=<tree.xml>`。
 
